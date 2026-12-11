@@ -3054,6 +3054,41 @@
       flex-direction: column;
     }
 
+    /* Catatan pembelian gas */
+    .tx-note-col {
+      min-width: 150px;
+      max-width: 260px;
+    }
+
+    .tx-note-cell {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+    }
+
+    .tx-note {
+      font-size: 12.5px;
+      line-height: 1.4;
+      color: var(--text-main);
+      background: #FFFBF2;
+      border: 1px solid #F7DFA8;
+      border-radius: 8px;
+      padding: 6px 8px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .tx-note-btn {
+      min-height: 30px !important;
+      padding: 4px 10px !important;
+      font-size: 12px !important;
+    }
+
+    .tx-note-na {
+      color: var(--text-light);
+    }
+
     /* Detail warga */
     .cd-profile {
       display: flex;
@@ -4072,6 +4107,34 @@
   </div>
 
   <!-- ==================== MODAL 4: CITIZEN QR CARD ==================== -->
+  <!-- ==================== MODAL: CATATAN PEMBELIAN GAS ==================== -->
+  <div class="modal-backdrop" id="gasNoteModal" style="z-index:250;">
+    <div class="modal-card" style="max-width:440px;">
+      <div class="modal-header">
+        <div style="font-weight:700; font-size:15px;">Catatan Pembelian Gas</div>
+        <button type="button" class="modal-close" onclick="closeGasNoteModal()">✕</button>
+      </div>
+      <div class="card-body">
+        <div class="note-box note-text" id="gasNoteInfo" style="margin-bottom:12px;">-</div>
+        <div class="form-group">
+          <label class="form-label">
+            <span>Catatan</span>
+            <span id="gasNoteCounter" class="form-label-hint">0/200</span>
+          </label>
+          <textarea id="gasNoteInput" class="form-input" rows="3" maxlength="200"
+            style="resize:vertical; min-height:88px; font-family:inherit;"
+            placeholder="Contoh: tabung kosong ditukar, diambil oleh anak, bayar nanti..."
+            oninput="document.getElementById('gasNoteCounter').textContent = this.value.length + '/200'"></textarea>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-green" style="flex:1; min-height:44px;" onclick="saveGasNote()">Simpan catatan</button>
+          <button type="button" class="btn btn-danger-outline" id="gasNoteDeleteBtn" style="min-height:44px;" onclick="saveGasNote(true)">Hapus catatan</button>
+          <button type="button" class="btn btn-outline" style="min-height:44px;" onclick="closeGasNoteModal()">Batal</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: DETAIL WARGA & RIWAYAT TRANSAKSI ==================== -->
   <div class="modal-backdrop" id="citizenDetailModal">
     <div class="modal-card mobile-full-modal" style="max-width:720px;">
@@ -4612,10 +4675,10 @@ function syncReadableSheets_(ss, dbSheet) {
   tulisSheet_(ss, 'Data_Warga', wRows);
 
   // ---- Riwayat_Transaksi (+ Kategori, Satuan, ID warga untuk rumus Detail_Warga) ----
-  var tRows = [['Tanggal', 'Jam', 'Nama Warga', 'No. NIK', 'No. KK', 'Komoditas', 'Jumlah', 'Kategori', 'Satuan', 'ID Warga']];
+  var tRows = [['Tanggal', 'Jam', 'Nama Warga', 'No. NIK', 'No. KK', 'Komoditas', 'Jumlah', 'Kategori', 'Satuan', 'ID Warga', 'Catatan']];
   txs.forEach(function (t) {
     var kat = KATEGORI_[t.item] || ['', ''];
-    tRows.push([t.date || '', t.time || '', t.name || '', teks(t.nik), teks(kkOf(t)), t.itemLabel || '', Number(t.qty || 0), kat[0], kat[1], t.citizenId || '']);
+    tRows.push([t.date || '', t.time || '', t.name || '', teks(t.nik), teks(kkOf(t)), t.itemLabel || '', Number(t.qty || 0), kat[0], kat[1], t.citizenId || '', t.note || '']);
   });
   tulisSheet_(ss, 'Riwayat_Transaksi', tRows);
 
@@ -6576,6 +6639,59 @@ function jsonOut_(obj) {
       });
     }
 
+    /* =====================================================================
+       CATATAN PEMBELIAN GAS (hanya untuk transaksi gas)
+    ===================================================================== */
+    function gasNoteCellHtml(t) {
+      if (!t || t.item !== 'gas') return '<span class="tx-note-na">—</span>';
+      const note = String(t.note || '').trim();
+      return `
+        <div class="tx-note-cell">
+          ${note ? `<div class="tx-note">${escapeHtml(note)}</div>` : ''}
+          <button type="button" class="btn btn-outline btn-sm tx-note-btn" onclick="openGasNoteModal('${t.id}')">${note ? 'Ubah' : '+ Catatan'}</button>
+        </div>
+      `;
+    }
+
+    let editingGasNoteTxId = null;
+
+    function openGasNoteModal(txId) {
+      const t = transactions.find(x => x.id === txId);
+      if (!t || t.item !== 'gas') return;
+      editingGasNoteTxId = txId;
+      document.getElementById('gasNoteInfo').textContent =
+        `${t.name || '-'} · ${t.itemLabel || 'Gas LPG 3kg'} · ${formatDateIndo(t.date)}${t.time ? ' ' + t.time : ''}`;
+      const input = document.getElementById('gasNoteInput');
+      input.value = t.note || '';
+      document.getElementById('gasNoteCounter').textContent = `${input.value.length}/200`;
+      document.getElementById('gasNoteDeleteBtn').style.display = t.note ? '' : 'none';
+      document.getElementById('gasNoteModal').classList.add('open');
+      setTimeout(() => input.focus(), 50);
+    }
+
+    function closeGasNoteModal() {
+      document.getElementById('gasNoteModal').classList.remove('open');
+      editingGasNoteTxId = null;
+    }
+
+    function saveGasNote(remove = false) {
+      const t = transactions.find(x => x.id === editingGasNoteTxId);
+      if (!t) { closeGasNoteModal(); return; }
+      const note = remove ? '' : document.getElementById('gasNoteInput').value.trim().slice(0, 200);
+      if (note) {
+        t.note = note;
+        t.noteUpdatedAt = new Date().toISOString();
+      } else {
+        delete t.note;
+        delete t.noteUpdatedAt;
+      }
+      saveTransactionsLocal();
+      queueCloudSync('put', `transactions/${t.id}`, t);
+      closeGasNoteModal();
+      refreshAllUI();
+      showToast(note ? `📝 Catatan gas untuk ${t.name} disimpan.` : `Catatan gas untuk ${t.name} dihapus.`);
+    }
+
     function renderRecentTransactions() {
       const container = document.getElementById('recentTxContainer');
       const list = transactions.filter(t => t.date === selectedDateStr);
@@ -6594,6 +6710,7 @@ function jsonOut_(obj) {
                 <th>Nama Warga</th>
                 <th>Komoditas</th>
                 <th>NIK / KK</th>
+                <th>Catatan Gas</th>
                 <th>Aksi</th>
               </tr>
             </thead>
@@ -6606,6 +6723,7 @@ function jsonOut_(obj) {
                   <td style="font-family:monospace; font-size:11px;">
                     ${t.nik ? `NIK:${t.nik}` : ''}${t.nik && t.kk ? '<br>' : ''}${t.kk ? `KK:${t.kk}` : ''}
                   </td>
+                  <td class="tx-note-col">${gasNoteCellHtml(t)}</td>
                   <td style="white-space:nowrap;">
                     <button type="button" class="btn btn-edit-outline btn-sm" onclick="openEditTxModal('${t.id}')">Edit</button>
                     <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteTransaction('${t.id}')">Hapus</button>
@@ -6868,7 +6986,8 @@ function jsonOut_(obj) {
             (t.itemLabel && t.itemLabel.toLowerCase().includes(txQuery)) ||
             (t.date && t.date.includes(txQuery)) ||
             (t.nik && t.nik.includes(txQuery)) ||
-            (t.kk && t.kk.includes(txQuery))
+            (t.kk && t.kk.includes(txQuery)) ||
+            (t.note && t.note.toLowerCase().includes(txQuery))
           )
         : transactions;
 
@@ -6889,6 +7008,7 @@ function jsonOut_(obj) {
                   <th>Komoditas</th>
                   <th>Qty</th>
                   <th>NIK / No. KK</th>
+                  <th>Catatan Gas</th>
                   <th>Aksi</th>
                 </tr>
               </thead>
@@ -6902,6 +7022,7 @@ function jsonOut_(obj) {
                     <td style="font-family:monospace; font-size:11px;">
                       ${t.nik ? `NIK:${t.nik}` : ''}${t.nik && t.kk ? '<br>' : ''}${t.kk ? `KK:${t.kk}` : ''}
                     </td>
+                    <td class="tx-note-col">${gasNoteCellHtml(t)}</td>
                     <td style="white-space:nowrap;">
                       <button type="button" class="btn btn-edit-outline btn-sm" onclick="openEditTxModal('${t.id}')">Edit</button>
                       <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteTransaction('${t.id}')">Hapus</button>
@@ -7020,7 +7141,7 @@ function jsonOut_(obj) {
       const table = document.createElement('table');
       table.className = 'excel-table cd-table';
       const showName = detailScope === 'family';
-      table.innerHTML = `<thead><tr><th>Tanggal</th><th>Jam</th>${showName ? '<th>Nama</th>' : ''}<th>Barang</th><th class="num">Jumlah</th></tr></thead>`;
+      table.innerHTML = `<thead><tr><th>Tanggal</th><th>Jam</th>${showName ? '<th>Nama</th>' : ''}<th>Barang</th><th class="num">Jumlah</th><th>Catatan Gas</th></tr></thead>`;
       const tbody = document.createElement('tbody');
       const unitOf = { minyak: 'L', gas: 'tabung', beras: 'pack' };
       const labelOf = { minyak: 'Minyak goreng', gas: 'Gas LPG 3 kg', beras: 'Beras SPHP' };
@@ -7035,6 +7156,10 @@ function jsonOut_(obj) {
           if (i === cells.length - 1) td.className = 'num';
           tr.append(td);
         });
+        const noteTd = document.createElement('td');
+        noteTd.className = 'tx-note-col';
+        noteTd.innerHTML = gasNoteCellHtml(t); // isi catatan di-escape di gasNoteCellHtml
+        tr.append(noteTd);
         tbody.append(tr);
       });
       table.append(tbody);
@@ -7052,7 +7177,7 @@ function jsonOut_(obj) {
       }
 
       const rows = [
-        ['Tanggal', 'Jam', 'Nama_Warga', 'No_NIK_16_Digit', 'No_KK_16_Digit', 'Komoditas', 'Jumlah']
+        ['Tanggal', 'Jam', 'Nama_Warga', 'No_NIK_16_Digit', 'No_KK_16_Digit', 'Komoditas', 'Jumlah', 'Catatan']
       ];
 
       transactions.forEach(t => {
@@ -7063,7 +7188,8 @@ function jsonOut_(obj) {
           t.nik ? `="${t.nik}"` : '',
           t.kk ? `="${t.kk}"` : '',
           `"${String(t.itemLabel || '').replace(/"/g, '""')}"`,
-          t.qty
+          t.qty,
+          `"${String(t.note || '').replace(/"/g, '""').replace(/[\r\n]+/g, ' ')}"`
         ]);
       });
 
