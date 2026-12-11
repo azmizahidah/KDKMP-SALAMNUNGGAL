@@ -4507,6 +4507,12 @@
     const STORAGE_CLOUD_CFG = 'kdkmp_cloud_cfg_v1';
     const STORAGE_PENDING_SYNC = 'kdkmp_pending_sync_v1';
     const STORAGE_POLICY_CFG = 'kdkmp_policy_cfg_v1';
+    const STORAGE_DELETED_TX = 'kdkmp_deleted_tx_v1';
+    const deletedTxIds = new Map(); // id transaksi yang sudah dihapus -> deletedAt
+    try {
+      const rawDel = JSON.parse(localStorage.getItem(STORAGE_DELETED_TX) || '{}');
+      Object.keys(rawDel).forEach(id => deletedTxIds.set(id, rawDel[id]));
+    } catch (e) { /* abaikan */ }
     const CHANNEL_NAME = 'kdkmp_pos_sync_v3';
 
     let citizens = [];
@@ -4592,8 +4598,12 @@
       try {
         const rawC = localStorage.getItem(STORAGE_CITIZENS);
         const rawT = localStorage.getItem(STORAGE_TX);
+        try {
+          const rawDel = JSON.parse(localStorage.getItem(STORAGE_DELETED_TX) || '{}');
+          Object.keys(rawDel).forEach(id => deletedTxIds.set(id, rawDel[id]));
+        } catch (e) { /* abaikan */ }
         citizens = rawC ? JSON.parse(rawC) : [];
-        transactions = rawT ? JSON.parse(rawT) : [];
+        transactions = (rawT ? JSON.parse(rawT) : []).filter(t => t && t.deleted !== true && !deletedTxIds.has(t.id));
 
         const rawPending = localStorage.getItem(STORAGE_PENDING_SYNC);
         pendingSyncOps = rawPending ? JSON.parse(rawPending) : [];
@@ -4936,10 +4946,12 @@ function simpanOps_(ss, toko, ops) {
   ops.forEach(function(item) {
     var key = item.relPath;
     if (item.op === 'del') {
-      if (rowMap[key]) {
-        dbSheet.deleteRow(rowMap[key]);
-        rowMap = rebuildMap_(dbSheet);
+      // hapus SEMUA baris dengan key ini (termasuk baris ganda lama), dari bawah ke atas
+      var semua = dbSheet.getDataRange().getValues();
+      for (var r = semua.length - 1; r >= 1; r--) {
+        if (String(semua[r][0]) === key) dbSheet.deleteRow(r + 1);
       }
+      rowMap = rebuildMap_(dbSheet);
     } else if (item.op === 'put' && item.data) {
       var rowVals = [key, JSON.stringify(item.data), new Date().toISOString()];
       if (rowMap[key]) {
@@ -4963,7 +4975,7 @@ function syncReadableSheets_(ss, dbSheet) {
     try {
       var obj = JSON.parse(rows[i][1]);
       if (key.indexOf('citizens/') === 0) citizens.push(obj);
-      else if (key.indexOf('transactions/') === 0) txs.push(obj);
+      else if (key.indexOf('transactions/') === 0 && !obj.deleted) txs.push(obj);
     } catch (e) {}
   }
   txs.sort(function (a, b) {
@@ -5367,8 +5379,39 @@ function jsonOut_(obj) {
       });
     }
 
+    /* ---- Penanda hapus transaksi (tombstone) ----
+       Menghapus transaksi = menyimpan penanda { deleted: true } di Sheets, bukan menghapus barisnya.
+       Penanda ini menang atas baris ganda lama & atas data lama yang dikirim ulang HP lain. */
+    function saveDeletedTxIds() {
+      try { localStorage.setItem(STORAGE_DELETED_TX, JSON.stringify(Object.fromEntries(deletedTxIds))); } catch (e) { /* abaikan */ }
+    }
+
+    function makeTxTombstone(t, deletedAt) {
+      return {
+        id: t.id,
+        deleted: true,
+        deletedAt: deletedAt || new Date().toISOString(),
+        deletedInfo: { name: t.name || '', date: t.date || '', time: t.time || '', item: t.item || '', qty: Number(t.qty || 0) }
+      };
+    }
+
+    // Hapus transaksi secara permanen di HP ini & di Google Sheets.
+    function removeTransactionsPermanently(txList) {
+      const ids = new Set(txList.map(t => t.id));
+      if (!ids.size) return;
+      const now = new Date().toISOString();
+      txList.forEach(t => deletedTxIds.set(t.id, now));
+      saveDeletedTxIds();
+      transactions = transactions.filter(t => !ids.has(t.id));
+      saveTransactionsLocal();
+      txList.forEach(t => queueCloudSync('put', `transactions/${t.id}`, makeTxTombstone(t, now)));
+    }
+
     function queueCloudSync(op, relPath, dataObj = null) {
       if (!cloudConfig.dbUrl) return;
+      // Jangan pernah menghidupkan lagi transaksi yang sudah dihapus
+      if (op === 'put' && relPath.startsWith('transactions/') && dataObj && dataObj.deleted !== true &&
+          deletedTxIds.has(relPath.slice('transactions/'.length))) return;
       rememberLocalWrite(op, relPath, dataObj);
       pendingSyncOps.push({ op, relPath, data: dataObj, ts: Date.now() });
       savePendingOps();
@@ -5527,6 +5570,28 @@ function jsonOut_(obj) {
         pendingSyncOps.filter(op => op.op === 'put' && op.relPath.startsWith('transactions/'))
           .forEach(op => { if (op.data && op.data.id) txMap.set(op.data.id, op.data); });
         protectLocalWrites('transactions', txMap, data.transactions);
+
+        // Penanda hapus (tombstone): transaksi yang sudah dihapus tidak boleh muncul lagi,
+        // walau ada baris ganda di Sheets atau HP lain mengirim ulang data lamanya.
+        let tombstoneChanged = false;
+        const cloudTxObj = (data.transactions && typeof data.transactions === 'object') ? data.transactions : {};
+        Object.keys(cloudTxObj).forEach(id => {
+          const ct = cloudTxObj[id];
+          if (!ct) return;
+          if (ct.deleted === true) {
+            if (!deletedTxIds.has(id)) { deletedTxIds.set(id, ct.deletedAt || new Date().toISOString()); tombstoneChanged = true; }
+          } else if (deletedTxIds.has(id)) {
+            // Sheets berisi lagi versi lama (baris ganda / dikirim ulang HP lain) → kirim ulang penanda hapus
+            const relPath = `transactions/${id}`;
+            if (!pendingSyncOps.some(op => op.relPath === relPath)) {
+              queueCloudSync('put', relPath, makeTxTombstone(ct, deletedTxIds.get(id)));
+            }
+          }
+        });
+        txMap.forEach((t, id) => {
+          if ((t && t.deleted === true) || deletedTxIds.has(id)) txMap.delete(id);
+        });
+        if (tombstoneChanged) saveDeletedTxIds();
 
         transactions = Array.from(txMap.values()).sort((a, b) => {
           const cmpDate = String(b.date || '').localeCompare(String(a.date || ''));
@@ -6873,9 +6938,7 @@ function jsonOut_(obj) {
         title: '🗑️ Hapus Riwayat Transaksi',
         message: `Hapus catatan pengambilan <strong>${escapeHtml(tx.itemLabel)}</strong> atas nama <strong>${escapeHtml(tx.name)}</strong> (${formatDateIndo(tx.date)})?<br><span style="font-size:12px; color:#475569;">Kuota warga akan otomatis dikembalikan.</span>`,
         onConfirm: () => {
-          transactions = transactions.filter(t => t.id !== txId);
-          saveTransactionsLocal();
-          queueCloudSync('del', `transactions/${txId}`);
+          removeTransactionsPermanently(transactions.filter(t => t.id === txId));
           refreshAllUI();
           showToast('🗑️ Transaksi dihapus & kuota dikembalikan.');
         }
@@ -6979,10 +7042,7 @@ function jsonOut_(obj) {
           queueCloudSync('del', `citizens/${citizenId}`);
 
           if (alsoDeleteTxs && relatedTxs.length > 0) {
-            const delTxIds = new Set(relatedTxs.map(t => t.id));
-            transactions = transactions.filter(t => !delTxIds.has(t.id));
-            saveTransactionsLocal();
-            delTxIds.forEach(tid => queueCloudSync('del', `transactions/${tid}`));
+            removeTransactionsPermanently(relatedTxs);
           }
 
           if (selectedCitizenId === citizenId) {
