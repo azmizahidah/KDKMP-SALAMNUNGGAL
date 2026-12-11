@@ -3307,6 +3307,33 @@
       margin-bottom: 14px;
     }
 
+    /* Ringkasan jumlah di atas tabel riwayat */
+    .tx-summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      background: #FAFAFB;
+      border: 1px solid var(--excel-border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      margin-bottom: 8px;
+    }
+
+    .tx-summary strong {
+      color: var(--text-main);
+    }
+
+    .tx-cap-note {
+      font-size: 12px;
+      color: #92400E;
+      background: #FFFBEB;
+      border-radius: 8px;
+      padding: 6px 10px;
+      margin-bottom: 8px;
+    }
+
     /* Cari penjualan harian (Analitik) */
     .an-day-controls {
       display: flex;
@@ -7021,9 +7048,35 @@ function jsonOut_(obj) {
       showToast(note ? `📝 Catatan gas untuk ${t.name} disimpan.` : `Catatan gas untuk ${t.name} dihapus.`);
     }
 
+    // Label barang selalu dibentuk dari jenis + jumlah (qty), bukan dari teks lama yang tersimpan,
+    // supaya jumlah yang tampil selalu sama dengan angka yang dihitung.
+    function txDisplayLabel(t) {
+      if (t && (t.item === 'minyak' || t.item === 'gas' || t.item === 'beras')) return buildItemLabel(t.item, Number(t.qty || 0));
+      return (t && (t.itemLabel || t.item)) || '-';
+    }
+
+    // Terbaru di atas: tanggal lalu jam (urutan array bisa acak setelah sinkron dari Sheets).
+    function sortTxNewestFirst(list) {
+      return list.slice().sort((a, b) =>
+        String(b.date || '').localeCompare(String(a.date || '')) ||
+        String(b.time || '').localeCompare(String(a.time || '')));
+    }
+
+    function txTotalsSummaryHtml(list) {
+      const s = { minyak: 0, gas: 0, beras: 0 };
+      list.forEach(t => { if (s[t.item] !== undefined) s[t.item] += Number(t.qty || 0); });
+      return `
+        <div class="tx-summary">
+          <span><strong>${formatNum(list.length)}</strong> transaksi</span>
+          <span>Minyak <strong>${formatNum(s.minyak)} L</strong></span>
+          <span>Gas <strong>${formatNum(s.gas)} tabung</strong></span>
+          <span>Beras <strong>${formatNum(s.beras)} pack</strong> (${formatNum(s.beras * 5)} kg)</span>
+        </div>`;
+    }
+
     function renderRecentTransactions() {
       const container = document.getElementById('recentTxContainer');
-      const list = transactions.filter(t => t.date === selectedDateStr);
+      const list = sortTxNewestFirst(transactions.filter(t => t && t.date === selectedDateStr));
 
       if (list.length === 0) {
         container.innerHTML = `<div style="text-align:center; color:#64748B; font-size:12.5px; padding:10px;">Belum ada pengambilan sembako pada tanggal ${formatDateIndo(selectedDateStr)}.</div>`;
@@ -7031,6 +7084,7 @@ function jsonOut_(obj) {
       }
 
       container.innerHTML = `
+        ${txTotalsSummaryHtml(list)}
         <div class="table-wrap table-scroll-compact">
           <table class="excel-table">
             <thead>
@@ -7044,11 +7098,11 @@ function jsonOut_(obj) {
               </tr>
             </thead>
             <tbody>
-              ${list.slice(0, 20).map(t => `
+              ${list.map(t => `
                 <tr>
                   <td style="white-space:nowrap; font-family:monospace;">${t.time || '-'}</td>
                   <td><strong>${escapeHtml(t.name)}</strong></td>
-                  <td><span class="tag tag-green">${escapeHtml(t.itemLabel)}</span></td>
+                  <td><span class="tag tag-green">${escapeHtml(txDisplayLabel(t))}</span></td>
                   <td style="font-family:monospace; font-size:11px;">
                     ${t.nik ? `NIK:${t.nik}` : ''}${t.nik && t.kk ? '<br>' : ''}${t.kk ? `KK:${t.kk}` : ''}
                   </td>
@@ -7311,16 +7365,16 @@ function jsonOut_(obj) {
       }
 
       const txQuery = (document.getElementById('txSearchInput')?.value || '').trim().toLowerCase();
-      const filteredTxs = txQuery
-        ? transactions.filter(t =>
+      const filteredTxs = sortTxNewestFirst(transactions.filter(t => t && (!txQuery ||
             (t.name && t.name.toLowerCase().includes(txQuery)) ||
+            txDisplayLabel(t).toLowerCase().includes(txQuery) ||
             (t.itemLabel && t.itemLabel.toLowerCase().includes(txQuery)) ||
             (t.date && t.date.includes(txQuery)) ||
             (t.nik && t.nik.includes(txQuery)) ||
             (t.kk && t.kk.includes(txQuery)) ||
             (t.note && t.note.toLowerCase().includes(txQuery))
-          )
-        : transactions;
+          )));
+      const TX_TABLE_MAX = 500;
 
       const tBadge = document.getElementById('txCountBadge');
       if (tBadge) tBadge.textContent = `${filteredTxs.length} catatan`;
@@ -7330,6 +7384,8 @@ function jsonOut_(obj) {
         tContainer.innerHTML = `<div style="text-align:center; padding:14px; color:#64748B;">Tidak ada riwayat transaksi yang cocok.</div>`;
       } else {
         tContainer.innerHTML = `
+          ${txTotalsSummaryHtml(filteredTxs)}
+          ${filteredTxs.length > TX_TABLE_MAX ? `<div class="tx-cap-note">Menampilkan ${TX_TABLE_MAX} transaksi terbaru dari ${formatNum(filteredTxs.length)}. Total di atas tetap menghitung semuanya. Gunakan kotak cari (mis. tanggal 2026-12-11) untuk mempersempit.</div>` : ''}
           <div class="table-wrap table-scroll-box">
             <table class="excel-table">
               <thead>
@@ -7344,11 +7400,11 @@ function jsonOut_(obj) {
                 </tr>
               </thead>
               <tbody>
-                ${filteredTxs.slice(0, 500).map(t => `
+                ${filteredTxs.slice(0, TX_TABLE_MAX).map(t => `
                   <tr>
                     <td style="white-space:nowrap;">${formatDateIndo(t.date)} <span style="color:#64748B;">${t.time || ''}</span></td>
                     <td><strong>${escapeHtml(t.name)}</strong></td>
-                    <td>${escapeHtml(t.itemLabel)}</td>
+                    <td>${escapeHtml(txDisplayLabel(t))}</td>
                     <td><strong>${t.qty}</strong></td>
                     <td style="font-family:monospace; font-size:11px;">
                       ${t.nik ? `NIK:${t.nik}` : ''}${t.nik && t.kk ? '<br>' : ''}${t.kk ? `KK:${t.kk}` : ''}
@@ -7773,7 +7829,7 @@ function jsonOut_(obj) {
           `"${String(t.name || '').replace(/"/g, '""')}"`,
           t.nik ? `="${t.nik}"` : '',
           t.kk ? `="${t.kk}"` : '',
-          `"${String(t.itemLabel || '').replace(/"/g, '""')}"`,
+          `"${String(txDisplayLabel(t)).replace(/"/g, '""')}"`,
           t.qty,
           `"${String(t.note || '').replace(/"/g, '""').replace(/[\r\n]+/g, ' ')}"`
         ]);
@@ -8989,7 +9045,7 @@ function jsonOut_(obj) {
       const { txs } = getDailySales(dateStr, query);
       const esc = v => `"${String(v == null ? '' : v).replace(/"/g, '""').replace(/[\r\n]+/g, ' ')}"`;
       const lines = [['Tanggal', 'Jam', 'Nama_Warga', 'No_NIK_16_Digit', 'No_KK_16_Digit', 'Komoditas', 'Jumlah', 'Catatan']];
-      txs.forEach(t => lines.push([t.date, t.time || '', esc(t.name), t.nik ? `="${t.nik}"` : '', t.kk ? `="${t.kk}"` : '', esc(t.itemLabel || t.item), t.qty, esc(t.note || '')]));
+      txs.forEach(t => lines.push([t.date, t.time || '', esc(t.name), t.nik ? `="${t.nik}"` : '', t.kk ? `="${t.kk}"` : '', esc(txDisplayLabel(t)), t.qty, esc(t.note || '')]));
       const blob = new Blob(['﻿' + lines.map(l => l.join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
