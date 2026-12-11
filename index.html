@@ -5028,8 +5028,39 @@ function jsonOut_(obj) {
       }
     }
 
+    // Perubahan lokal yang belum terbukti tersimpan di Google Sheets. Selama masih di sini,
+    // data dari Sheets (yang bisa jadi versi lama karena terbaca sebelum kiriman selesai)
+    // TIDAK boleh menimpanya. Dihapus begitu Sheets mengembalikan versi yang sama.
+    const localWrites = new Map(); // relPath -> { op, json, ts }
+    const LOCAL_WRITE_MAX_MS = 5 * 60 * 1000;
+
+    function rememberLocalWrite(op, relPath, dataObj) {
+      localWrites.set(relPath, { op, json: op === 'put' ? JSON.stringify(dataObj) : null, ts: Date.now() });
+    }
+
+    // Terapkan perlindungan pada hasil gabungan untuk satu jenis data ('citizens' / 'transactions').
+    function protectLocalWrites(kind, map, cloudObj) {
+      const prefix = kind + '/';
+      localWrites.forEach((w, relPath) => {
+        if (!relPath.startsWith(prefix)) return;
+        const id = relPath.slice(prefix.length);
+        const cloudVersion = cloudObj && cloudObj[id];
+        const stillPending = pendingSyncOps.some(op => op.relPath === relPath);
+        const confirmed = w.op === 'put'
+          ? Boolean(cloudVersion) && JSON.stringify(cloudVersion) === w.json
+          : !cloudVersion;
+        if (!stillPending && (confirmed || Date.now() - w.ts > LOCAL_WRITE_MAX_MS)) {
+          localWrites.delete(relPath);
+          return;
+        }
+        if (w.op === 'del') map.delete(id);
+        else map.set(id, JSON.parse(w.json));
+      });
+    }
+
     function queueCloudSync(op, relPath, dataObj = null) {
       if (!cloudConfig.dbUrl) return;
+      rememberLocalWrite(op, relPath, dataObj);
       pendingSyncOps.push({ op, relPath, data: dataObj, ts: Date.now() });
       savePendingOps();
       flushPendingCloudOps();
@@ -5150,6 +5181,11 @@ function jsonOut_(obj) {
           map.set(c.id, mergedC);
         });
 
+        // Perubahan lokal yang masih antre / baru terkirim menang atas versi Sheets
+        pendingSyncOps.filter(op => op.op === 'put' && op.relPath.startsWith('citizens/'))
+          .forEach(op => { if (op.data && op.data.id) map.set(op.data.id, op.data); });
+        protectLocalWrites('citizens', map, data.citizens);
+
         citizens = Array.from(map.values()).sort((a, b) =>
           String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
         );
@@ -5177,6 +5213,11 @@ function jsonOut_(obj) {
           const bestName = pickBetterName(localTxNameMap.get(t.id), cleanName);
           txMap.set(t.id, Object.assign({}, t, { name: bestName }));
         });
+
+        // Perubahan lokal yang masih antre / baru terkirim (mis. catatan gas, edit) menang
+        pendingSyncOps.filter(op => op.op === 'put' && op.relPath.startsWith('transactions/'))
+          .forEach(op => { if (op.data && op.data.id) txMap.set(op.data.id, op.data); });
+        protectLocalWrites('transactions', txMap, data.transactions);
 
         transactions = Array.from(txMap.values()).sort((a, b) => {
           const cmpDate = String(b.date || '').localeCompare(String(a.date || ''));
@@ -5208,10 +5249,16 @@ function jsonOut_(obj) {
         } catch (e) {}
       }
 
-      cloudPollTimer = setInterval(() => {
-        if (navigator.onLine && cloudConfig.dbUrl) {
-          flushPendingCloudOps();
-          pullFullCloudSnapshot(true);
+      // Kirim dulu sampai selesai, BARU ambil data: mencegah versi lama menimpa perubahan baru.
+      let pollBusy = false;
+      cloudPollTimer = setInterval(async () => {
+        if (pollBusy || !navigator.onLine || !cloudConfig.dbUrl) return;
+        pollBusy = true;
+        try {
+          await flushPendingCloudOps();
+          await pullFullCloudSnapshot(true);
+        } finally {
+          pollBusy = false;
         }
       }, 8000);
     }
