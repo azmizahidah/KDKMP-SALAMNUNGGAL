@@ -3198,6 +3198,127 @@
       }
     }
 
+    /* Cari kartu keluarga */
+    .kk-search-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .kk-search-row .form-input {
+      flex: 1;
+      min-width: 0;
+      font-size: 16px;
+      letter-spacing: 0.04em;
+    }
+
+    .kk-search-hint {
+      margin-top: 10px;
+      font-size: 12.5px;
+      color: var(--text-light);
+    }
+
+    .kk-suggest-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .kk-suggest {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      text-align: left;
+      padding: 10px 12px;
+      border: 1px solid var(--excel-border);
+      border-radius: 10px;
+      background: #FAFAFB;
+      cursor: pointer;
+      font: inherit;
+    }
+
+    .kk-suggest:hover {
+      border-color: var(--brand-red);
+    }
+
+    .kk-suggest-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .kk-suggest-names {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .kk-family-card {
+      margin-top: 12px;
+      border: 1px solid var(--excel-border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    .kk-family-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--brand-red);
+    }
+
+    .kk-family-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 19px;
+      font-weight: 700;
+      color: var(--text-main);
+      word-break: break-all;
+    }
+
+    .kk-family-sub {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .kk-quota-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 12px 0 14px;
+    }
+
+    .kk-quota-chip {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: #ECFDF5;
+      color: #047857;
+    }
+
+    .kk-quota-chip.habis {
+      background: #FEF2F2;
+      color: #B91C1C;
+    }
+
+    .kk-member-list {
+      margin-bottom: 14px;
+    }
+
+    .kk-open-btn {
+      display: block;
+      margin-top: 6px;
+    }
+
+    .kk-member-tot {
+      display: block;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
     /* Tabel warga per No. KK */
     .family-table td {
       vertical-align: top;
@@ -3656,8 +3777,22 @@
           <div class="stat-num" id="statGasWeek">0 Tbg</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">Beras SPHP Hari Ini</div>
+          <div class="stat-label">Beras SPHP Minggu Ini</div>
           <div class="stat-num" id="statRiceWeek">0 Pack</div>
+        </div>
+      </div>
+
+      <!-- Cari per Kartu Keluarga: anggota + riwayat transaksi satu KK -->
+      <div class="card" style="margin-bottom:12px;">
+        <div class="card-header">
+          <div class="card-title">Cari kartu keluarga <span class="card-sub">Anggota &amp; riwayat satu KK</span></div>
+        </div>
+        <div class="card-body">
+          <div class="kk-search-row">
+            <input type="tel" inputmode="numeric" maxlength="16" id="kkSearchInput" class="form-input mono-input" placeholder="Ketik No. KK (16 digit) atau sebagian..." autocomplete="off" oninput="renderKkSearch()" />
+            <button type="button" class="btn btn-outline" id="kkSearchClear" onclick="clearKkSearch()">Hapus</button>
+          </div>
+          <div id="kkSearchResult"></div>
         </div>
       </div>
 
@@ -6917,7 +7052,9 @@ function jsonOut_(obj) {
       document.getElementById('statGasWeek').textContent =
         transactions.filter(t => t.item === 'gas' && getWeekKey(t.date) === curWeek).reduce((s, t) => s + Number(t.qty || 0), 0) + ' Tbg';
       document.getElementById('statRiceWeek').textContent =
-        transactions.filter(t => t.item === 'beras' && t.date === today).reduce((s, t) => s + Number(t.qty || 0), 0) + ' Pack';
+        transactions.filter(t => t.item === 'beras' && getWeekKey(t.date) === curWeek).reduce((s, t) => s + Number(t.qty || 0), 0) + ' Pack';
+
+      renderKkSearch();
 
       const genericCount = citizens.filter(c => isGenericWargaName(c.name)).length;
       const alertBox = document.getElementById('genericWargaAlertBox');
@@ -7014,7 +7151,7 @@ function jsonOut_(obj) {
                   }).join('');
                   return `
                     <tr>
-                      <td class="family-kk">${g.kk ? g.kk : '-'}${sizeTag}</td>
+                      <td class="family-kk">${g.kk ? g.kk : '-'}${sizeTag}${g.kk ? `<button type="button" class="btn btn-outline btn-sm kk-open-btn" onclick="openKkFamily('${g.kk}', true)">Lihat KK</button>` : ''}</td>
                       <td>${memberRows}</td>
                       <td>${badge}</td>
                     </tr>
@@ -7086,6 +7223,215 @@ function jsonOut_(obj) {
     function openCitizenInPos(id) {
       switchView('pos');
       selectCitizen(id);
+    }
+
+    /* =====================================================================
+       CARI PER KARTU KELUARGA: anggota keluarga + riwayat transaksi satu KK
+    ===================================================================== */
+    function clearKkSearch() {
+      const inp = document.getElementById('kkSearchInput');
+      inp.value = '';
+      renderKkSearch();
+      inp.focus();
+    }
+
+    function openKkFamily(kk, scroll = false) {
+      const inp = document.getElementById('kkSearchInput');
+      inp.value = cleanDigits(kk);
+      renderKkSearch();
+      if (scroll) inp.closest('.card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    // Semua No. KK yang dikenal: dari data warga maupun dari transaksi.
+    function getKnownKks() {
+      const set = new Set();
+      citizens.forEach(c => { if (c.kk && c.kk.length === 16) set.add(c.kk); });
+      transactions.forEach(t => { if (t && t.kk && t.kk.length === 16) set.add(t.kk); });
+      return [...set];
+    }
+
+    function renderKkSearch() {
+      const inp = document.getElementById('kkSearchInput');
+      const box = document.getElementById('kkSearchResult');
+      if (!inp || !box) return;
+      const clean = cleanDigits(inp.value).slice(0, 16);
+      if (inp.value !== clean) inp.value = clean;
+      document.getElementById('kkSearchClear').style.display = clean ? '' : 'none';
+      box.textContent = '';
+
+      const hint = (text) => {
+        const d = document.createElement('div');
+        d.className = 'kk-search-hint';
+        d.textContent = text;
+        box.append(d);
+      };
+
+      if (!clean) return;
+      if (clean.length < 16) {
+        if (clean.length < 4) return hint('Ketik minimal 4 digit No. KK.');
+        const matches = getKnownKks().filter(k => k.includes(clean)).sort().slice(0, 12);
+        if (!matches.length) return hint('Tidak ada No. KK yang cocok.');
+        const list = document.createElement('div');
+        list.className = 'kk-suggest-list';
+        matches.forEach(kk => {
+          const names = citizens.filter(c => c.kk === kk).map(c => c.name);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'kk-suggest';
+          btn.onclick = () => openKkFamily(kk);
+          const num = document.createElement('span'); num.className = 'kk-suggest-num'; num.textContent = kk;
+          const nm = document.createElement('span'); nm.className = 'kk-suggest-names';
+          nm.textContent = names.length ? names.join(', ') : '(belum ada warga terdaftar)';
+          btn.append(num, nm);
+          list.append(btn);
+        });
+        box.append(list);
+        return;
+      }
+
+      // No. KK lengkap → tampilkan kartu keluarga
+      const kk = clean;
+      const members = citizens.filter(c => c.kk === kk);
+      const h = getHousehold(members[0] || { id: '', nik: '', kk, extraNiks: [] });
+      const txs = transactions.filter(t => t && txInHousehold(t, h)).sort((a, b) =>
+        String(b.date || '').localeCompare(String(a.date || '')) || String(b.time || '').localeCompare(String(a.time || '')));
+      if (!members.length && !txs.length) return hint('No. KK ini belum terdaftar dan belum pernah bertransaksi.');
+
+      const card = document.createElement('div');
+      card.className = 'kk-family-card';
+
+      // ---- kepala kartu ----
+      const head = document.createElement('div');
+      head.className = 'kk-family-head';
+      const title = document.createElement('div');
+      const t1 = document.createElement('div'); t1.className = 'kk-family-label'; t1.textContent = 'Kartu Keluarga';
+      const t2 = document.createElement('div'); t2.className = 'kk-family-num'; t2.textContent = kk;
+      const t3 = document.createElement('div'); t3.className = 'kk-family-sub';
+      t3.textContent = `${members.length} anggota terdaftar · ${txs.length} transaksi`;
+      title.append(t1, t2, t3);
+      head.append(title);
+      card.append(head);
+
+      // ---- sisa kuota periode berjalan ----
+      const q = getQuotaStatusForCitizen(members[0] || { id: '', nik: '', kk, extraNiks: [] }, getTodayStr());
+      const quota = document.createElement('div');
+      quota.className = 'kk-quota-row';
+      [
+        ['Minyak hari ini', q.oilRem, q.oilMax, 'L'],
+        ['Gas minggu ini', q.gasRem, q.gasMax, 'tabung'],
+        ['Beras minggu ini', q.riceRem, q.riceMax, 'pack']
+      ].forEach(([label, rem, max, unit]) => {
+        const chip = document.createElement('div');
+        chip.className = 'kk-quota-chip' + (rem <= 0 ? ' habis' : '');
+        chip.textContent = `${label}: sisa ${rem}/${max} ${unit}`;
+        quota.append(chip);
+      });
+      card.append(quota);
+
+      // ---- anggota keluarga ----
+      const secM = document.createElement('div');
+      secM.className = 'section-label';
+      secM.textContent = 'Anggota keluarga';
+      card.append(secM);
+      const memList = document.createElement('div');
+      memList.className = 'kk-member-list';
+      const sumFor = (filterFn, item) => txs.filter(t => t.item === item && filterFn(t)).reduce((s, t) => s + Number(t.qty || 0), 0);
+      if (!members.length) {
+        const e = document.createElement('div'); e.className = 'cd-empty';
+        e.textContent = 'Belum ada warga terdaftar dengan No. KK ini (hanya ada riwayat transaksi).';
+        memList.append(e);
+      }
+      members.forEach(m => {
+        const mh = getHousehold({ ...m, kk: '' }); // hanya NIK/ID orang ini
+        const own = t => (t.citizenId && mh.ids.has(t.citizenId)) || (t.nik && mh.niks.has(t.nik));
+        const row = document.createElement('div');
+        row.className = 'family-member kk-member';
+        const info = document.createElement('div');
+        info.className = 'family-member-info';
+        const nm = document.createElement('strong'); nm.textContent = m.name || '-';
+        const nik = document.createElement('span'); nik.className = 'family-member-nik';
+        nik.textContent = `NIK ${m.nik && m.nik.length === 16 ? m.nik : '-'}`;
+        const tot = document.createElement('span'); tot.className = 'kk-member-tot';
+        tot.textContent = `Minyak ${formatNum(sumFor(own, 'minyak'))} L · Gas ${formatNum(sumFor(own, 'gas'))} tabung · Beras ${formatNum(sumFor(own, 'beras'))} pack`;
+        info.append(nm, nik, tot);
+        const act = document.createElement('div');
+        act.className = 'family-member-actions';
+        [['Detail', () => openCitizenDetail(m.id)], ['Layani', () => openCitizenInPos(m.id)]].forEach(([lbl, fn]) => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'btn btn-outline btn-sm'; b.textContent = lbl; b.onclick = fn;
+          act.append(b);
+        });
+        row.append(info, act);
+        memList.append(row);
+      });
+      card.append(memList);
+
+      // ---- total per kategori (seluruh KK) ----
+      const secT = document.createElement('div');
+      secT.className = 'section-label';
+      secT.textContent = 'Total seluruh KK';
+      card.append(secT);
+      const monthKey = getTodayStr().slice(0, 7);
+      const totals = document.createElement('div');
+      totals.className = 'cd-totals';
+      [
+        { item: 'minyak', label: 'Minyak goreng', img: 'img/minyakita.webp', unit: 'L', kg: 0 },
+        { item: 'gas', label: 'Gas LPG 3 kg', img: 'img/lpg-3kg.webp', unit: 'tabung', kg: 0 },
+        { item: 'beras', label: 'Beras SPHP', img: 'img/beras-sphp-5kg.webp', unit: 'pack', kg: 5 }
+      ].forEach(cat => {
+        const all = sumFor(() => true, cat.item);
+        const month = sumFor(t => String(t.date || '').startsWith(monthKey), cat.item);
+        const tile = document.createElement('div'); tile.className = 'cd-total';
+        const img = document.createElement('img'); img.src = cat.img; img.alt = ''; img.width = 40; img.height = 40;
+        const body = document.createElement('div');
+        const l = document.createElement('div'); l.className = 'cd-total-label'; l.textContent = cat.label;
+        const v = document.createElement('div'); v.className = 'cd-total-value';
+        v.textContent = `${formatNum(all)} ${cat.unit}` + (cat.kg ? ` · ${formatNum(all * cat.kg)} kg` : '');
+        const s = document.createElement('div'); s.className = 'cd-total-sub'; s.textContent = `Bulan ini: ${formatNum(month)} ${cat.unit}`;
+        body.append(l, v, s);
+        tile.append(img, body);
+        totals.append(tile);
+      });
+      card.append(totals);
+
+      // ---- riwayat transaksi seluruh KK ----
+      const secR = document.createElement('div');
+      secR.className = 'section-label';
+      secR.textContent = `Riwayat transaksi (${txs.length})`;
+      card.append(secR);
+      if (!txs.length) {
+        const e = document.createElement('div'); e.className = 'cd-empty'; e.textContent = 'Belum ada transaksi.';
+        card.append(e);
+      } else {
+        const wrap = document.createElement('div');
+        wrap.className = 'table-wrap table-scroll-compact cd-table-wrap';
+        const table = document.createElement('table');
+        table.className = 'excel-table cd-table';
+        table.innerHTML = '<thead><tr><th>Tanggal</th><th>Jam</th><th>Nama</th><th>Barang</th><th class="num">Jumlah</th><th>Catatan Gas</th></tr></thead>';
+        const tbody = document.createElement('tbody');
+        const unitOf = { minyak: 'L', gas: 'tabung', beras: 'pack' };
+        const labelOf = { minyak: 'Minyak goreng', gas: 'Gas LPG 3 kg', beras: 'Beras SPHP' };
+        txs.forEach(t => {
+          const tr = document.createElement('tr');
+          const cells = [formatDateIndo(t.date), t.time || '-', t.name || '-', labelOf[t.item] || t.itemLabel || t.item, `${formatNum(t.qty)} ${unitOf[t.item] || ''}`];
+          cells.forEach((val, i) => {
+            const td = document.createElement('td');
+            td.textContent = val;
+            if (i === 4) td.className = 'num';
+            tr.append(td);
+          });
+          const noteTd = document.createElement('td');
+          noteTd.className = 'tx-note-col';
+          noteTd.innerHTML = gasNoteCellHtml(t); // isi catatan di-escape di gasNoteCellHtml
+          tr.append(noteTd);
+          tbody.append(tr);
+        });
+        table.append(tbody);
+        wrap.append(table);
+        card.append(wrap);
+      }
+
+      box.append(card);
     }
 
     /* =====================================================================
