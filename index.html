@@ -3307,6 +3307,43 @@
       margin-bottom: 14px;
     }
 
+    .kk-suggest-tag {
+      display: inline-block;
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      margin-right: 6px;
+      border-radius: 6px;
+      background: #ECEDF0;
+      color: var(--text-muted);
+      vertical-align: 1px;
+    }
+
+    .kk-found-by {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--brand-red);
+      margin-top: 4px;
+    }
+
+    .kk-member-found {
+      background: #FEF2F2;
+      border-radius: 10px;
+      padding-left: 8px;
+      padding-right: 8px;
+    }
+
+    .kk-found-tag {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: var(--brand-red);
+      color: #fff;
+      vertical-align: 1px;
+    }
+
     .kk-open-btn {
       display: block;
       margin-top: 6px;
@@ -3785,11 +3822,11 @@
       <!-- Cari per Kartu Keluarga: anggota + riwayat transaksi satu KK -->
       <div class="card" style="margin-bottom:12px;">
         <div class="card-header">
-          <div class="card-title">Cari kartu keluarga <span class="card-sub">Anggota &amp; riwayat satu KK</span></div>
+          <div class="card-title">Cari kartu keluarga / NIK <span class="card-sub">Anggota &amp; riwayat satu KK</span></div>
         </div>
         <div class="card-body">
           <div class="kk-search-row">
-            <input type="tel" inputmode="numeric" maxlength="16" id="kkSearchInput" class="form-input mono-input" placeholder="Ketik No. KK (16 digit) atau sebagian..." autocomplete="off" oninput="renderKkSearch()" />
+            <input type="tel" inputmode="numeric" maxlength="16" id="kkSearchInput" class="form-input mono-input" placeholder="Ketik No. KK atau NIK KTP (16 digit / sebagian)..." autocomplete="off" oninput="renderKkSearch()" />
             <button type="button" class="btn btn-outline" id="kkSearchClear" onclick="clearKkSearch()">Hapus</button>
           </div>
           <div id="kkSearchResult"></div>
@@ -7266,36 +7303,67 @@ function jsonOut_(obj) {
         box.append(d);
       };
 
+      const citizenNiks = c => [c.nik, ...(Array.isArray(c.extraNiks) ? c.extraNiks : [])].filter(n => n && n.length === 16);
+
       if (!clean) return;
       if (clean.length < 16) {
-        if (clean.length < 4) return hint('Ketik minimal 4 digit No. KK.');
-        const matches = getKnownKks().filter(k => k.includes(clean)).sort().slice(0, 12);
-        if (!matches.length) return hint('Tidak ada No. KK yang cocok.');
+        if (clean.length < 4) return hint('Ketik minimal 4 digit No. KK atau NIK.');
+        const kkMatches = getKnownKks().filter(k => k.includes(clean)).sort().slice(0, 10);
+        const nikMatches = citizens.filter(c => citizenNiks(c).some(n => n.includes(clean))).slice(0, 10);
+        if (!kkMatches.length && !nikMatches.length) return hint('Tidak ada No. KK atau NIK yang cocok.');
         const list = document.createElement('div');
         list.className = 'kk-suggest-list';
-        matches.forEach(kk => {
-          const names = citizens.filter(c => c.kk === kk).map(c => c.name);
+        const addSuggest = (tag, number, sub, onPick) => {
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'kk-suggest';
-          btn.onclick = () => openKkFamily(kk);
-          const num = document.createElement('span'); num.className = 'kk-suggest-num'; num.textContent = kk;
-          const nm = document.createElement('span'); nm.className = 'kk-suggest-names';
-          nm.textContent = names.length ? names.join(', ') : '(belum ada warga terdaftar)';
+          btn.onclick = onPick;
+          const num = document.createElement('span'); num.className = 'kk-suggest-num';
+          const tg = document.createElement('span'); tg.className = 'kk-suggest-tag'; tg.textContent = tag;
+          num.append(tg, document.createTextNode(number));
+          const nm = document.createElement('span'); nm.className = 'kk-suggest-names'; nm.textContent = sub;
           btn.append(num, nm);
           list.append(btn);
+        };
+        kkMatches.forEach(kk => {
+          const names = citizens.filter(c => c.kk === kk).map(c => c.name);
+          addSuggest('KK', kk, names.length ? names.join(', ') : '(belum ada warga terdaftar)', () => openKkFamily(kk));
+        });
+        nikMatches.forEach(c => {
+          const nik = citizenNiks(c).find(n => n.includes(clean));
+          const hasKk = c.kk && c.kk.length === 16;
+          addSuggest('NIK', nik, `${c.name || '-'} · ${hasKk ? 'KK ' + c.kk : 'belum ada No. KK'}`, () => openKkFamily(nik));
         });
         box.append(list);
         return;
       }
 
-      // No. KK lengkap → tampilkan kartu keluarga
-      const kk = clean;
-      const members = citizens.filter(c => c.kk === kk);
-      const h = getHousehold(members[0] || { id: '', nik: '', kk, extraNiks: [] });
+      // 16 digit: No. KK, atau NIK KTP → tampilkan kartu keluarga orang tersebut
+      let kk = '';
+      let foundPerson = null;   // warga yang dicari lewat NIK
+      let soloBase = null;      // NIK tanpa KK: kartu perorangan
+      if (getKnownKks().includes(clean)) {
+        kk = clean;
+      } else {
+        foundPerson = citizens.find(c => citizenNiks(c).includes(clean)) || null;
+        if (foundPerson && foundPerson.kk && foundPerson.kk.length === 16) {
+          kk = foundPerson.kk;
+        } else if (foundPerson) {
+          soloBase = foundPerson;
+        } else {
+          const tx = transactions.find(t => t && t.nik === clean);
+          if (tx && tx.kk && tx.kk.length === 16) kk = tx.kk;
+          else if (tx) soloBase = { id: '', name: tx.name || '', nik: clean, kk: '', extraNiks: [] };
+        }
+      }
+      if (!kk && !soloBase) return hint('No. KK / NIK ini belum terdaftar dan belum pernah bertransaksi.');
+
+      const members = kk ? citizens.filter(c => c.kk === kk) : (soloBase.id ? [soloBase] : []);
+      const base = kk ? (members[0] || { id: '', nik: '', kk, extraNiks: [] }) : soloBase;
+      const h = getHousehold(base);
       const txs = transactions.filter(t => t && txInHousehold(t, h)).sort((a, b) =>
         String(b.date || '').localeCompare(String(a.date || '')) || String(b.time || '').localeCompare(String(a.time || '')));
-      if (!members.length && !txs.length) return hint('No. KK ini belum terdaftar dan belum pernah bertransaksi.');
+      if (kk && !members.length && !txs.length) return hint('No. KK ini belum terdaftar dan belum pernah bertransaksi.');
 
       const card = document.createElement('div');
       card.className = 'kk-family-card';
@@ -7304,26 +7372,35 @@ function jsonOut_(obj) {
       const head = document.createElement('div');
       head.className = 'kk-family-head';
       const title = document.createElement('div');
-      const t1 = document.createElement('div'); t1.className = 'kk-family-label'; t1.textContent = 'Kartu Keluarga';
-      const t2 = document.createElement('div'); t2.className = 'kk-family-num'; t2.textContent = kk;
+      const t1 = document.createElement('div'); t1.className = 'kk-family-label';
+      t1.textContent = kk ? 'Kartu Keluarga' : 'Warga belum punya No. KK';
+      const t2 = document.createElement('div'); t2.className = 'kk-family-num';
+      t2.textContent = kk ? kk : `NIK ${clean}`;
       const t3 = document.createElement('div'); t3.className = 'kk-family-sub';
-      t3.textContent = `${members.length} anggota terdaftar · ${txs.length} transaksi`;
+      t3.textContent = kk
+        ? `${members.length} anggota terdaftar · ${txs.length} transaksi`
+        : `${soloBase.name || '-'} · ${txs.length} transaksi · Gas & beras terkunci sampai No. KK diisi`;
       title.append(t1, t2, t3);
+      if (foundPerson && kk) {
+        const t4 = document.createElement('div'); t4.className = 'kk-found-by';
+        t4.textContent = `Ditemukan dari NIK ${clean} (${foundPerson.name || '-'})`;
+        title.append(t4);
+      }
       head.append(title);
       card.append(head);
 
       // ---- sisa kuota periode berjalan ----
-      const q = getQuotaStatusForCitizen(members[0] || { id: '', nik: '', kk, extraNiks: [] }, getTodayStr());
+      const q = getQuotaStatusForCitizen(base, getTodayStr());
       const quota = document.createElement('div');
       quota.className = 'kk-quota-row';
       [
-        ['Minyak hari ini', q.oilRem, q.oilMax, 'L'],
-        ['Gas minggu ini', q.gasRem, q.gasMax, 'tabung'],
-        ['Beras minggu ini', q.riceRem, q.riceMax, 'pack']
-      ].forEach(([label, rem, max, unit]) => {
+        ['Minyak hari ini', q.oilRem, q.oilMax, 'L', false],
+        ['Gas minggu ini', q.gasRem, q.gasMax, 'tabung', !kk],
+        ['Beras minggu ini', q.riceRem, q.riceMax, 'pack', !kk]
+      ].forEach(([label, rem, max, unit, locked]) => {
         const chip = document.createElement('div');
-        chip.className = 'kk-quota-chip' + (rem <= 0 ? ' habis' : '');
-        chip.textContent = `${label}: sisa ${rem}/${max} ${unit}`;
+        chip.className = 'kk-quota-chip' + (locked || rem <= 0 ? ' habis' : '');
+        chip.textContent = locked ? `${label.split(' ')[0]}: terkunci (butuh No. KK)` : `${label}: sisa ${rem}/${max} ${unit}`;
         quota.append(chip);
       });
       card.append(quota);
@@ -7331,24 +7408,30 @@ function jsonOut_(obj) {
       // ---- anggota keluarga ----
       const secM = document.createElement('div');
       secM.className = 'section-label';
-      secM.textContent = 'Anggota keluarga';
+      secM.textContent = kk ? 'Anggota keluarga' : 'Data warga';
       card.append(secM);
       const memList = document.createElement('div');
       memList.className = 'kk-member-list';
       const sumFor = (filterFn, item) => txs.filter(t => t.item === item && filterFn(t)).reduce((s, t) => s + Number(t.qty || 0), 0);
       if (!members.length) {
         const e = document.createElement('div'); e.className = 'cd-empty';
-        e.textContent = 'Belum ada warga terdaftar dengan No. KK ini (hanya ada riwayat transaksi).';
+        e.textContent = kk
+          ? 'Belum ada warga terdaftar dengan No. KK ini (hanya ada riwayat transaksi).'
+          : 'NIK ini belum terdaftar sebagai warga (hanya ada riwayat transaksi).';
         memList.append(e);
       }
       members.forEach(m => {
         const mh = getHousehold({ ...m, kk: '' }); // hanya NIK/ID orang ini
         const own = t => (t.citizenId && mh.ids.has(t.citizenId)) || (t.nik && mh.niks.has(t.nik));
         const row = document.createElement('div');
-        row.className = 'family-member kk-member';
+        row.className = 'family-member kk-member' + (foundPerson && foundPerson.id === m.id ? ' kk-member-found' : '');
         const info = document.createElement('div');
         info.className = 'family-member-info';
         const nm = document.createElement('strong'); nm.textContent = m.name || '-';
+        if (foundPerson && foundPerson.id === m.id) {
+          const tag = document.createElement('span'); tag.className = 'kk-found-tag'; tag.textContent = 'Dicari';
+          nm.append(' ', tag);
+        }
         const nik = document.createElement('span'); nik.className = 'family-member-nik';
         nik.textContent = `NIK ${m.nik && m.nik.length === 16 ? m.nik : '-'}`;
         const tot = document.createElement('span'); tot.className = 'kk-member-tot';
