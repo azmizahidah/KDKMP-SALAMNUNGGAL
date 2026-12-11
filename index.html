@@ -5661,6 +5661,41 @@ function jsonOut_(obj) {
       }
     }
 
+    // Draf kotak "Lengkapi No. KK / NIK" milik warga yang sedang dilayani.
+    let inlineCompleteDraft = { citizenId: null, kk: '', nik: '' };
+
+    function captureInlineCompleteDraft() {
+      const kkEl = document.getElementById('inlineCompleteKk');
+      const nikEl = document.getElementById('inlineCompleteNik');
+      if (!kkEl && !nikEl) return;
+      if (inlineCompleteDraft.citizenId !== selectedCitizenId) {
+        inlineCompleteDraft = { citizenId: selectedCitizenId, kk: '', nik: '' };
+      }
+      if (kkEl) inlineCompleteDraft.kk = kkEl.value;
+      if (nikEl) inlineCompleteDraft.nik = nikEl.value;
+    }
+
+    function restoreInlineCompleteDraft(citizenId) {
+      if (inlineCompleteDraft.citizenId !== citizenId) {
+        inlineCompleteDraft = { citizenId, kk: '', nik: '' };
+        return;
+      }
+      const kkEl = document.getElementById('inlineCompleteKk');
+      const nikEl = document.getElementById('inlineCompleteNik');
+      if (kkEl && inlineCompleteDraft.kk) kkEl.value = inlineCompleteDraft.kk;
+      if (nikEl && inlineCompleteDraft.nik) nikEl.value = inlineCompleteDraft.nik;
+    }
+
+    function restoreFieldFocus(fieldId, selStart, selEnd) {
+      if (!fieldId) return;
+      const el = document.getElementById(fieldId);
+      if (!el) return;
+      el.focus();
+      if (typeof selStart === 'number' && typeof selEnd === 'number') {
+        try { el.setSelectionRange(selStart, selEnd); } catch (e) {}
+      }
+    }
+
     function clearDraftRegForm() {
       draftRegState = { primaryDigits: '', name: '', secondId: '' };
     }
@@ -5678,12 +5713,15 @@ function jsonOut_(obj) {
       const digits = cleanDigits(rawVal);
       const selected = citizens.find(x => x.id === selectedCitizenId);
 
-      // Preserve in-progress registration inputs before rebuilding DOM
+      // Preserve in-progress inputs before rebuilding DOM (panel digambar ulang setiap
+      // sinkron 8 detik & setelah transaksi; tanpa ini angka yang sedang diketik hilang).
+      const PRESERVED_FIELDS = ['regNameInput', 'regSecondIdInput', 'inlineCompleteKk', 'inlineCompleteNik'];
       const activeEl = document.activeElement;
-      const activeFieldId = activeEl && (activeEl.id === 'regNameInput' || activeEl.id === 'regSecondIdInput') ? activeEl.id : null;
+      const activeFieldId = activeEl && PRESERVED_FIELDS.includes(activeEl.id) ? activeEl.id : null;
       const selStart = activeFieldId ? activeEl.selectionStart : null;
       const selEnd = activeFieldId ? activeEl.selectionEnd : null;
       captureDraftRegForm(digits);
+      captureInlineCompleteDraft();
 
       // CASE 1: Existing Citizen Found
       if (selected) {
@@ -5745,6 +5783,8 @@ function jsonOut_(obj) {
             ${completeInlineHtml}
           </div>
         `;
+        restoreInlineCompleteDraft(selected.id);
+        restoreFieldFocus(activeFieldId, selStart, selEnd);
         return;
       }
 
