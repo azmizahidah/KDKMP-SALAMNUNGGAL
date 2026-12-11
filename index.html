@@ -3307,6 +3307,16 @@
       margin-bottom: 14px;
     }
 
+    /* Kolom nomor urut di tabel riwayat transaksi */
+    th.tx-no,
+    td.tx-no {
+      width: 1%;
+      text-align: center;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+    }
+
     /* Saklar sinkron Google Sheets */
     .sync-toggle-box {
       display: flex;
@@ -7281,6 +7291,14 @@ function jsonOut_(obj) {
       return (t && (t.itemLabel || t.item)) || '-';
     }
 
+    // Sel nomor urut untuk tabel riwayat transaksi
+    function txNoCell(n) {
+      const td = document.createElement('td');
+      td.className = 'tx-no';
+      td.textContent = n;
+      return td;
+    }
+
     // Terbaru di atas: tanggal lalu jam (urutan array bisa acak setelah sinkron dari Sheets).
     function sortTxNewestFirst(list) {
       return list.slice().sort((a, b) =>
@@ -7315,6 +7333,7 @@ function jsonOut_(obj) {
           <table class="excel-table">
             <thead>
               <tr>
+                <th class="tx-no">No.</th>
                 <th>Jam</th>
                 <th>Nama Warga</th>
                 <th>Komoditas</th>
@@ -7324,8 +7343,9 @@ function jsonOut_(obj) {
               </tr>
             </thead>
             <tbody>
-              ${list.map(t => `
+              ${list.map((t, rowIdx) => `
                 <tr>
+                  <td class="tx-no">${rowIdx + 1}</td>
                   <td style="white-space:nowrap; font-family:monospace;">${t.time || '-'}</td>
                   <td><strong>${escapeHtml(t.name)}</strong></td>
                   <td><span class="tag tag-green">${escapeHtml(txDisplayLabel(t))}</span></td>
@@ -7616,6 +7636,7 @@ function jsonOut_(obj) {
             <table class="excel-table">
               <thead>
                 <tr>
+                  <th class="tx-no">No.</th>
                   <th>Tanggal</th>
                   <th>Nama Warga</th>
                   <th>Komoditas</th>
@@ -7626,8 +7647,9 @@ function jsonOut_(obj) {
                 </tr>
               </thead>
               <tbody>
-                ${filteredTxs.slice(0, TX_TABLE_MAX).map(t => `
+                ${filteredTxs.slice(0, TX_TABLE_MAX).map((t, rowIdx) => `
                   <tr>
+                    <td class="tx-no">${rowIdx + 1}</td>
                     <td style="white-space:nowrap;">${formatDateIndo(t.date)} <span style="color:#64748B;">${t.time || ''}</span></td>
                     <td><strong>${escapeHtml(t.name)}</strong></td>
                     <td>${escapeHtml(txDisplayLabel(t))}</td>
@@ -7882,12 +7904,13 @@ function jsonOut_(obj) {
         wrap.className = 'table-wrap table-scroll-compact cd-table-wrap';
         const table = document.createElement('table');
         table.className = 'excel-table cd-table';
-        table.innerHTML = '<thead><tr><th>Tanggal</th><th>Jam</th><th>Nama</th><th>Barang</th><th class="num">Jumlah</th><th>Catatan Gas</th></tr></thead>';
+        table.innerHTML = '<thead><tr><th class="tx-no">No.</th><th>Tanggal</th><th>Jam</th><th>Nama</th><th>Barang</th><th class="num">Jumlah</th><th>Catatan Gas</th></tr></thead>';
         const tbody = document.createElement('tbody');
         const unitOf = { minyak: 'L', gas: 'tabung', beras: 'pack' };
         const labelOf = { minyak: 'Minyak goreng', gas: 'Gas LPG 3 kg', beras: 'Beras SPHP' };
-        txs.forEach(t => {
+        txs.forEach((t, rowIdx) => {
           const tr = document.createElement('tr');
+          tr.append(txNoCell(rowIdx + 1));
           const cells = [formatDateIndo(t.date), t.time || '-', t.name || '-', labelOf[t.item] || t.itemLabel || t.item, `${formatNum(t.qty)} ${unitOf[t.item] || ''}`];
           cells.forEach((val, i) => {
             const td = document.createElement('td');
@@ -8009,12 +8032,13 @@ function jsonOut_(obj) {
       const table = document.createElement('table');
       table.className = 'excel-table cd-table';
       const showName = detailScope === 'family';
-      table.innerHTML = `<thead><tr><th>Tanggal</th><th>Jam</th>${showName ? '<th>Nama</th>' : ''}<th>Barang</th><th class="num">Jumlah</th><th>Catatan Gas</th></tr></thead>`;
+      table.innerHTML = `<thead><tr><th class="tx-no">No.</th><th>Tanggal</th><th>Jam</th>${showName ? '<th>Nama</th>' : ''}<th>Barang</th><th class="num">Jumlah</th><th>Catatan Gas</th></tr></thead>`;
       const tbody = document.createElement('tbody');
       const unitOf = { minyak: 'L', gas: 'tabung', beras: 'pack' };
       const labelOf = { minyak: 'Minyak goreng', gas: 'Gas LPG 3 kg', beras: 'Beras SPHP' };
-      txs.forEach(t => {
+      txs.forEach((t, rowIdx) => {
         const tr = document.createElement('tr');
+        tr.append(txNoCell(rowIdx + 1));
         const cells = [formatDateIndo(t.date), t.time || '-'];
         if (showName) cells.push(t.name || '-');
         cells.push(labelOf[t.item] || t.itemLabel || t.item, `${formatNum(t.qty)} ${unitOf[t.item] || ''}`);
@@ -9235,12 +9259,13 @@ function jsonOut_(obj) {
       wrap.className = 'table-wrap table-scroll-compact cd-table-wrap';
       const table = document.createElement('table');
       table.className = 'excel-table cd-table an-day-table';
-      table.innerHTML = '<thead><tr><th>Jam</th><th>Nama</th><th>NIK / No. KK</th><th>Barang</th><th class="num">Jumlah</th><th>Catatan Gas</th></tr></thead>';
+      table.innerHTML = '<thead><tr><th class="tx-no">No.</th><th>Jam</th><th>Nama</th><th>NIK / No. KK</th><th>Barang</th><th class="num">Jumlah</th><th>Catatan Gas</th></tr></thead>';
       const tbody = document.createElement('tbody');
       const unitOf = { minyak: 'L', gas: 'tabung', beras: 'pack' };
       const labelOf = { minyak: 'Minyak goreng', gas: 'Gas LPG 3 kg', beras: 'Beras SPHP' };
-      txs.forEach(t => {
+      txs.forEach((t, rowIdx) => {
         const tr = document.createElement('tr');
+        tr.append(txNoCell(rowIdx + 1));
         const ids = [t.nik ? `NIK ${t.nik}` : '', t.kk ? `KK ${t.kk}` : ''].filter(Boolean).join('\n') || '-';
         [t.time || '-', t.name || '-', ids, labelOf[t.item] || t.itemLabel || t.item, `${formatNum(t.qty)} ${unitOf[t.item] || ''}`].forEach((val, i) => {
           const td = document.createElement('td');
