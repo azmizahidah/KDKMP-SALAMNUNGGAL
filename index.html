@@ -3307,6 +3307,97 @@
       margin-bottom: 14px;
     }
 
+    /* Cari penjualan harian (Analitik) */
+    .an-day-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .an-day-picker {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .an-day-picker .form-input {
+      width: 170px;
+      min-height: 40px;
+    }
+
+    .an-day-step {
+      min-width: 40px;
+      min-height: 40px;
+      padding: 0;
+      font-size: 20px;
+      line-height: 1;
+    }
+
+    .an-day-step:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .an-day-filter {
+      flex: 1;
+      min-width: 180px;
+      min-height: 40px;
+    }
+
+    .an-day-head {
+      margin-bottom: 12px;
+    }
+
+    .an-day-date {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .an-day-meta {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .an-day-ids {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      white-space: pre;
+    }
+
+    .an-day-export {
+      margin-top: 10px;
+    }
+
+    .an-row-link {
+      cursor: pointer;
+    }
+
+    .an-row-link:hover td {
+      background: #FEF2F2;
+    }
+
+    @media (max-width: 640px) {
+      .an-day-picker {
+        width: 100%;
+      }
+
+      .an-day-picker .form-input {
+        flex: 1;
+        width: auto;
+        min-width: 0;
+      }
+
+      .an-day-filter {
+        min-width: 0;
+        width: 100%;
+        flex-basis: 100%;
+      }
+    }
+
     .kk-suggest-tag {
       display: inline-block;
       font-family: inherit;
@@ -3929,6 +4020,25 @@
         </div>
         <div class="an-range-label" id="anRangeLabel">-</div>
         <button type="button" class="btn btn-outline btn-sm an-export" onclick="exportAnalyticsCSV()">Export analitik (.CSV)</button>
+      </div>
+
+      <!-- Cari penjualan harian -->
+      <div class="card" style="margin-bottom:14px;" id="anDayCard">
+        <div class="card-header">
+          <div class="card-title">Cari penjualan harian <span class="card-sub">Pilih tanggal</span></div>
+        </div>
+        <div class="card-body">
+          <div class="an-day-controls">
+            <div class="an-day-picker">
+              <button type="button" class="btn btn-outline an-day-step" onclick="shiftAnalyticsDay(-1)" aria-label="Hari sebelumnya">‹</button>
+              <input type="date" id="anDayInput" class="form-input" onchange="renderDailySearch()" aria-label="Tanggal penjualan" />
+              <button type="button" class="btn btn-outline an-day-step" id="anDayNext" onclick="shiftAnalyticsDay(1)" aria-label="Hari berikutnya">›</button>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="setAnalyticsDay(getTodayStr())">Hari ini</button>
+            <input type="text" id="anDayFilter" class="form-input an-day-filter" placeholder="Saring nama / NIK / KK / barang..." autocomplete="off" oninput="renderDailySearch()" />
+          </div>
+          <div id="anDayResult"></div>
+        </div>
       </div>
 
       <div class="an-kpi-row" id="anKpiRow"></div>
@@ -8702,6 +8812,11 @@ function jsonOut_(obj) {
           if (i > 0) td.className = 'num';
           tr.append(td);
         });
+        if (period === 'day') {
+          tr.className = 'an-row-link';
+          tr.title = 'Lihat penjualan tanggal ini';
+          tr.onclick = () => openAnalyticsDay(r.key);
+        }
         tbody.append(tr);
       });
       const tfoot = document.createElement('tfoot');
@@ -8720,6 +8835,171 @@ function jsonOut_(obj) {
       const container = document.getElementById('anTableContainer');
       container.innerHTML = '';
       container.append(wrap);
+
+      renderDailySearch();
+    }
+
+    /* =====================================================================
+       CARI PENJUALAN HARIAN: total & daftar transaksi pada satu tanggal
+    ===================================================================== */
+    function addDaysStr(dateStr, n) {
+      const d = parseLocalDate(dateStr);
+      d.setDate(d.getDate() + n);
+      return formatDateLocal(d);
+    }
+
+    function setAnalyticsDay(dateStr) {
+      const inp = document.getElementById('anDayInput');
+      inp.value = dateStr;
+      renderDailySearch();
+    }
+
+    function openAnalyticsDay(dateStr) {
+      hideAnalyticsTooltip();
+      setAnalyticsDay(dateStr);
+      document.getElementById('anDayCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function shiftAnalyticsDay(n) {
+      const inp = document.getElementById('anDayInput');
+      const cur = /^\d{4}-\d{2}-\d{2}$/.test(inp.value) ? inp.value : getTodayStr();
+      const next = addDaysStr(cur, n);
+      if (next > getTodayStr()) return;
+      setAnalyticsDay(next);
+    }
+
+    function getDailySales(dateStr, query) {
+      const q = String(query || '').trim().toLowerCase();
+      const itemName = { minyak: 'minyak goreng', gas: 'gas lpg 3 kg', beras: 'beras sphp' };
+      const txs = transactions.filter(t => t && t.date === dateStr && (!q ||
+        (t.name && t.name.toLowerCase().includes(q)) ||
+        (t.nik && t.nik.includes(q)) ||
+        (t.kk && t.kk.includes(q)) ||
+        (t.item && (itemName[t.item] || t.item).includes(q)) ||
+        (t.itemLabel && t.itemLabel.toLowerCase().includes(q)) ||
+        (t.note && t.note.toLowerCase().includes(q))
+      )).sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+      const sum = { minyak: 0, gas: 0, beras: 0, tx: txs.length };
+      const people = new Set();
+      const kks = new Set();
+      txs.forEach(t => {
+        if (sum[t.item] !== undefined && t.item !== 'tx') sum[t.item] += Number(t.qty || 0);
+        people.add(t.citizenId || t.nik || t.kk || t.name);
+        if (t.kk && t.kk.length === 16) kks.add(t.kk);
+      });
+      sum.people = people.size;
+      sum.kk = kks.size;
+      return { txs, sum };
+    }
+
+    function renderDailySearch() {
+      const inp = document.getElementById('anDayInput');
+      const box = document.getElementById('anDayResult');
+      if (!inp || !box) return;
+      const today = getTodayStr();
+      inp.max = today;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(inp.value)) inp.value = today;
+      if (inp.value > today) inp.value = today;
+      const dateStr = inp.value;
+      document.getElementById('anDayNext').disabled = dateStr >= today;
+      const query = document.getElementById('anDayFilter').value;
+
+      const { txs, sum } = getDailySales(dateStr, query);
+      const prev = getDailySales(addDaysStr(dateStr, -1), query).sum;
+      box.textContent = '';
+
+      const head = document.createElement('div');
+      head.className = 'an-day-head';
+      const d1 = document.createElement('div'); d1.className = 'an-day-date';
+      d1.textContent = formatDateIndo(dateStr) + (dateStr === today ? ' (hari ini)' : '');
+      const d2 = document.createElement('div'); d2.className = 'an-day-meta';
+      d2.textContent = `${formatNum(sum.tx)} transaksi · ${formatNum(sum.people)} warga · ${formatNum(sum.kk)} KK` + (String(query).trim() ? ` · disaring: "${String(query).trim()}"` : '');
+      head.append(d1, d2);
+      box.append(head);
+
+      const diff = (cur, before, unit) => {
+        const dlt = cur - before;
+        if (dlt === 0) return 'sama dengan kemarin';
+        return `${dlt > 0 ? '▲ +' : '▼ '}${formatNum(dlt)} ${unit} vs kemarin`;
+      };
+      const tiles = document.createElement('div');
+      tiles.className = 'cd-totals an-day-totals';
+      [
+        { item: 'minyak', label: 'Minyak goreng', img: 'img/minyakita.webp', unit: 'L', kg: 0 },
+        { item: 'gas', label: 'Gas LPG 3 kg', img: 'img/lpg-3kg.webp', unit: 'tabung', kg: 0 },
+        { item: 'beras', label: 'Beras SPHP', img: 'img/beras-sphp-5kg.webp', unit: 'pack', kg: 5 }
+      ].forEach(cat => {
+        const tile = document.createElement('div'); tile.className = 'cd-total';
+        const img = document.createElement('img'); img.src = cat.img; img.alt = ''; img.width = 40; img.height = 40;
+        const body = document.createElement('div');
+        const l = document.createElement('div'); l.className = 'cd-total-label'; l.textContent = cat.label;
+        const v = document.createElement('div'); v.className = 'cd-total-value';
+        v.textContent = `${formatNum(sum[cat.item])} ${cat.unit}` + (cat.kg ? ` · ${formatNum(sum[cat.item] * cat.kg)} kg` : '');
+        const s = document.createElement('div'); s.className = 'cd-total-sub'; s.textContent = diff(sum[cat.item], prev[cat.item], cat.unit);
+        body.append(l, v, s);
+        tile.append(img, body);
+        tiles.append(tile);
+      });
+      box.append(tiles);
+
+      if (!txs.length) {
+        const e = document.createElement('div'); e.className = 'cd-empty';
+        e.textContent = String(query).trim() ? 'Tidak ada transaksi yang cocok pada tanggal ini.' : 'Tidak ada penjualan pada tanggal ini.';
+        box.append(e);
+        return;
+      }
+
+      const wrap = document.createElement('div');
+      wrap.className = 'table-wrap table-scroll-compact cd-table-wrap';
+      const table = document.createElement('table');
+      table.className = 'excel-table cd-table an-day-table';
+      table.innerHTML = '<thead><tr><th>Jam</th><th>Nama</th><th>NIK / No. KK</th><th>Barang</th><th class="num">Jumlah</th><th>Catatan Gas</th></tr></thead>';
+      const tbody = document.createElement('tbody');
+      const unitOf = { minyak: 'L', gas: 'tabung', beras: 'pack' };
+      const labelOf = { minyak: 'Minyak goreng', gas: 'Gas LPG 3 kg', beras: 'Beras SPHP' };
+      txs.forEach(t => {
+        const tr = document.createElement('tr');
+        const ids = [t.nik ? `NIK ${t.nik}` : '', t.kk ? `KK ${t.kk}` : ''].filter(Boolean).join('\n') || '-';
+        [t.time || '-', t.name || '-', ids, labelOf[t.item] || t.itemLabel || t.item, `${formatNum(t.qty)} ${unitOf[t.item] || ''}`].forEach((val, i) => {
+          const td = document.createElement('td');
+          td.textContent = val;
+          if (i === 2) td.className = 'an-day-ids';
+          if (i === 4) td.className = 'num';
+          tr.append(td);
+        });
+        const noteTd = document.createElement('td');
+        noteTd.className = 'tx-note-col';
+        noteTd.innerHTML = gasNoteCellHtml(t); // isi catatan di-escape di gasNoteCellHtml
+        tr.append(noteTd);
+        tbody.append(tr);
+      });
+      table.append(tbody);
+      wrap.append(table);
+      box.append(wrap);
+
+      const exp = document.createElement('button');
+      exp.type = 'button';
+      exp.className = 'btn btn-outline btn-sm an-day-export';
+      exp.textContent = 'Download penjualan tanggal ini (.CSV)';
+      exp.onclick = () => exportDailySalesCSV(dateStr, query);
+      box.append(exp);
+    }
+
+    function exportDailySalesCSV(dateStr, query) {
+      const { txs } = getDailySales(dateStr, query);
+      const esc = v => `"${String(v == null ? '' : v).replace(/"/g, '""').replace(/[\r\n]+/g, ' ')}"`;
+      const lines = [['Tanggal', 'Jam', 'Nama_Warga', 'No_NIK_16_Digit', 'No_KK_16_Digit', 'Komoditas', 'Jumlah', 'Catatan']];
+      txs.forEach(t => lines.push([t.date, t.time || '', esc(t.name), t.nik ? `="${t.nik}"` : '', t.kk ? `="${t.kk}"` : '', esc(t.itemLabel || t.item), t.qty, esc(t.note || '')]));
+      const blob = new Blob(['﻿' + lines.map(l => l.join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Penjualan_${dateStr}_KDKMP.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('📥 Penjualan tanggal ini berhasil di-download.');
     }
 
     function niceStep(max) {
@@ -8797,6 +9077,11 @@ function jsonOut_(obj) {
         hit.addEventListener('focus', show);
         hit.addEventListener('pointerleave', hideAnalyticsTooltip);
         hit.addEventListener('blur', hideAnalyticsTooltip);
+        if (period === 'day') {
+          hit.style.cursor = 'pointer';
+          hit.addEventListener('click', () => openAnalyticsDay(d.key));
+          hit.addEventListener('keydown', e => { if (e.key === 'Enter') openAnalyticsDay(d.key); });
+        }
         svg.append(hit);
       });
       host.append(svg);
