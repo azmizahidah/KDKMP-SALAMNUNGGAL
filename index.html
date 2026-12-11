@@ -3307,6 +3307,68 @@
       margin-bottom: 14px;
     }
 
+    /* Saklar sinkron Google Sheets */
+    .sync-toggle-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border: 1px solid var(--excel-border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+
+    .sync-toggle-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .sync-toggle-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .sync-switch {
+      position: relative;
+      flex-shrink: 0;
+      width: 52px;
+      height: 30px;
+      border-radius: 999px;
+      border: none;
+      background: #CBD5E1;
+      cursor: pointer;
+      transition: background 0.2s;
+      padding: 0;
+    }
+
+    .sync-switch.on {
+      background: #16A34A;
+    }
+
+    .sync-switch:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .sync-switch-knob {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+      transition: transform 0.2s;
+    }
+
+    .sync-switch.on .sync-switch-knob {
+      transform: translateX(22px);
+    }
+
     /* Ringkasan jumlah di atas tabel riwayat */
     .tx-summary {
       display: flex;
@@ -4282,6 +4344,16 @@
           Status: Mode Lokal (data masih tersimpan di perangkat ini saja).
         </div>
 
+        <div class="sync-toggle-box">
+          <div style="min-width:0;">
+            <div class="sync-toggle-title">Sinkron otomatis dengan Google Sheets</div>
+            <div class="sync-toggle-sub" id="syncToggleSub">Nonaktif — data hanya disimpan di HP ini.</div>
+          </div>
+          <button type="button" class="sync-switch" id="syncToggleBtn" role="switch" aria-checked="false" aria-label="Sinkron Google Sheets" onclick="toggleSyncEnabled()">
+            <span class="sync-switch-knob"></span>
+          </button>
+        </div>
+
         <div class="note-box">
           <div class="note-title">Langkah 1 · Siapkan Google Sheets</div>
           Buka project Apps Script (dari <strong>script.google.com</strong> atau Google Sheet → <strong>Ekstensi → Apps Script</strong>) → hapus isi <code>Code.gs</code> → tempel kode dari tombol di bawah → ganti <code>PIN_RAHASIA</code> dengan 6 angka → Simpan → jalankan fungsi <code>persiapan</code> sekali (beri izin) → <strong>Deploy → Deployment baru → Aplikasi web</strong> (Akses: Siapa saja) → salin URL <code>/exec</code>.
@@ -4552,6 +4624,12 @@
 
     // Cloud Sync state
     let cloudConfig = { dbUrl: '', storeCode: 'kdkmp-salamnunggal' };
+
+    // Sinkron otomatis dengan Google Sheets hanya berjalan bila diaktifkan di HP ini
+    // (menu ☁️ Cloud → saklar "Sinkron Google Sheets"). Bawaan: NONAKTIF.
+    function isSyncOn() {
+      return Boolean(cloudConfig.dbUrl) && cloudConfig.syncEnabled === true;
+    }
     let cloudConnected = false;
     let cloudEventSource = null;
     let cloudPollTimer = null;
@@ -5266,14 +5344,20 @@ function jsonOut_(obj) {
       errEl.textContent = '';
       cloudConfig.pin = pin;
       try {
+        // PIN diperiksa di server (hanya baca). Data Sheets hanya dipakai bila sinkron aktif di HP ini.
         const data = await gasRequest({ action: 'pull' });
         localStorage.setItem(STORAGE_CLOUD_CFG, JSON.stringify(cloudConfig));
         document.getElementById('loginScreen').classList.remove('open');
-        mergeCloudSnapshot(data);
-        cloudConnected = true;
-        startCloudRealtimeListener();
         refreshCloudModalStatus();
-        showToast('✅ Berhasil masuk. Data tersinkron dengan Google Sheets.');
+        if (isSyncOn()) {
+          mergeCloudSnapshot(data);
+          cloudConnected = true;
+          startCloudRealtimeListener();
+          showToast('✅ Berhasil masuk. Data tersinkron dengan Google Sheets.');
+        } else {
+          updateSyncOffBadge();
+          showToast('✅ Berhasil masuk. Sinkron Google Sheets nonaktif — data disimpan di HP ini.');
+        }
       } catch (err) {
         cloudConfig.pin = '';
         inp.value = '';
@@ -5412,6 +5496,15 @@ function jsonOut_(obj) {
       // Jangan pernah menghidupkan lagi transaksi yang sudah dihapus
       if (op === 'put' && relPath.startsWith('transactions/') && dataObj && dataObj.deleted !== true &&
           deletedTxIds.has(relPath.slice('transactions/'.length))) return;
+      if (!isSyncOn()) {
+        // Sinkron nonaktif: perubahan dicatat (1 entri terbaru per data) dan baru dikirim
+        // bila sinkron diaktifkan lagi. Tidak ada komunikasi dengan Google Sheets.
+        pendingSyncOps = pendingSyncOps.filter(p => p.relPath !== relPath);
+        pendingSyncOps.push({ op, relPath, data: dataObj, ts: Date.now() });
+        savePendingOps();
+        updateSyncOffBadge();
+        return;
+      }
       rememberLocalWrite(op, relPath, dataObj);
       pendingSyncOps.push({ op, relPath, data: dataObj, ts: Date.now() });
       savePendingOps();
@@ -5419,7 +5512,7 @@ function jsonOut_(obj) {
     }
 
     async function flushPendingCloudOps() {
-      if (!cloudConfig.dbUrl || pendingSyncOps.length === 0) return;
+      if (!isSyncOn() || pendingSyncOps.length === 0) return;
       const provider = detectCloudProvider(cloudConfig.dbUrl);
       const code = sanitizeStoreCode(cloudConfig.storeCode);
 
@@ -5462,7 +5555,7 @@ function jsonOut_(obj) {
     }
 
     async function pullFullCloudSnapshot(silent = false) {
-      if (!cloudConfig.dbUrl) return false;
+      if (!isSyncOn()) return false;
       const provider = detectCloudProvider(cloudConfig.dbUrl);
       const code = sanitizeStoreCode(cloudConfig.storeCode);
 
@@ -5611,9 +5704,14 @@ function jsonOut_(obj) {
         updateCloudBadgeUI('local', 'Mode Lokal');
         return;
       }
+      if (!isSyncOn()) {
+        updateSyncOffBadge();
+        return;
+      }
 
       const provider = detectCloudProvider(cloudConfig.dbUrl);
-      pullFullCloudSnapshot(true).then(() => flushPendingCloudOps());
+      // Kirim dulu perubahan yang tertunda (mis. selama sinkron nonaktif), BARU ambil data Sheets.
+      flushPendingCloudOps().then(() => pullFullCloudSnapshot(true));
 
       if (provider === 'firebase' && 'EventSource' in window) {
         try {
@@ -5626,7 +5724,7 @@ function jsonOut_(obj) {
       // Kirim dulu sampai selesai, BARU ambil data: mencegah versi lama menimpa perubahan baru.
       let pollBusy = false;
       cloudPollTimer = setInterval(async () => {
-        if (pollBusy || !navigator.onLine || !cloudConfig.dbUrl) return;
+        if (pollBusy || !navigator.onLine || !isSyncOn()) return;
         pollBusy = true;
         try {
           await flushPendingCloudOps();
@@ -5635,6 +5733,49 @@ function jsonOut_(obj) {
           pollBusy = false;
         }
       }, 8000);
+    }
+
+    function updateSyncOffBadge() {
+      if (isSyncOn() || !cloudConfig.dbUrl) return;
+      const n = pendingSyncOps.length;
+      updateCloudBadgeUI('local', n ? `Sinkron Mati (${n})` : 'Sinkron Mati');
+    }
+
+    function setSyncEnabled(on) {
+      if (on) {
+        cloudConfig.syncEnabled = true;
+        localStorage.setItem(STORAGE_CLOUD_CFG, JSON.stringify(cloudConfig));
+        refreshCloudModalStatus();
+        if (!cloudConfig.pin) { closeCloudModal(); showLoginScreen(); return; }
+        updateCloudBadgeUI('local', 'Menyinkronkan...');
+        startCloudRealtimeListener();
+        showToast('🔄 Sinkron Google Sheets AKTIF. Perubahan di HP ini dikirim, lalu data Sheets diambil.');
+      } else {
+        stopCloudRealtimeListener();
+        cloudConfig.syncEnabled = false;
+        cloudConnected = false;
+        localStorage.setItem(STORAGE_CLOUD_CFG, JSON.stringify(cloudConfig));
+        updateSyncOffBadge();
+        refreshCloudModalStatus();
+        showToast('⏸️ Sinkron Google Sheets NONAKTIF. Data hanya disimpan di HP ini.');
+      }
+    }
+
+    function toggleSyncEnabled() {
+      if (!cloudConfig.dbUrl) {
+        showToast('Isi & simpan URL Google Apps Script terlebih dahulu.', 'warn');
+        return;
+      }
+      if (isSyncOn()) {
+        openConfirmModal({
+          title: '⏸️ Nonaktifkan Sinkron Google Sheets?',
+          message: 'Data di HP ini <strong>tidak lagi dikirim ke / diambil dari Google Sheets</strong>.<br><span style="font-size:12px; color:#475569;">Kuota KK hanya dihitung dari transaksi di HP ini saja. Perubahan disimpan dan baru dikirim saat sinkron diaktifkan lagi.</span>',
+          confirmLabel: '⏸️ Ya, Nonaktifkan',
+          onConfirm: () => setSyncEnabled(false)
+        });
+      } else {
+        setSyncEnabled(true);
+      }
     }
 
     function stopCloudRealtimeListener() {
@@ -5664,6 +5805,24 @@ function jsonOut_(obj) {
       const banner = document.getElementById('cloudBannerBox');
       const shareBox = document.getElementById('shareWorkerBox');
       const provider = detectCloudProvider(cloudConfig.dbUrl);
+      const on = isSyncOn();
+      const sw = document.getElementById('syncToggleBtn');
+      sw.classList.toggle('on', on);
+      sw.setAttribute('aria-checked', on ? 'true' : 'false');
+      sw.disabled = !cloudConfig.dbUrl;
+      const n = pendingSyncOps.length;
+      document.getElementById('syncToggleSub').textContent = on
+        ? 'Aktif — data warga & transaksi dikirim ke / diambil dari Google Sheets setiap 8 detik.'
+        : `Nonaktif — data hanya disimpan di HP ini${n ? ` (${n} perubahan menunggu dikirim saat diaktifkan)` : ''}.`;
+      if (cloudConfig.dbUrl && !on) {
+        document.getElementById('logoutBtn').style.display = cloudConfig.pin ? 'block' : 'none';
+        banner.style.background = '#F1F5F9';
+        banner.style.borderColor = '#CBD5E1';
+        banner.style.color = '#334155';
+        banner.textContent = '⏸️ Sinkron Google Sheets NONAKTIF. Data warga & transaksi hanya tersimpan di HP ini. Aktifkan saklar di bawah bila ingin menyamakan data dengan Google Sheets.';
+        shareBox.style.display = 'none';
+        return;
+      }
       if (cloudConfig.dbUrl) {
         const srvName = provider === 'gas' ? 'Google Sheets (Apps Script)' : 'Firebase Realtime DB';
         banner.style.background = '#ECFDF5';
@@ -5706,7 +5865,8 @@ function jsonOut_(obj) {
 
       // PIN login tetap dipakai kalau URL-nya sama; URL baru = wajib login ulang.
       const keepPin = cleanUrl === cloudConfig.dbUrl ? (cloudConfig.pin || '') : '';
-      cloudConfig = { dbUrl: cleanUrl, storeCode: cleanCode, pin: keepPin };
+      // Tombol "Hubungkan & Sinkronkan" = pengguna memang meminta sinkron diaktifkan
+      cloudConfig = { dbUrl: cleanUrl, storeCode: cleanCode, pin: keepPin, syncEnabled: true };
       localStorage.setItem(STORAGE_CLOUD_CFG, JSON.stringify(cloudConfig));
       refreshCloudModalStatus();
 
@@ -5716,6 +5876,7 @@ function jsonOut_(obj) {
         return;
       }
 
+      await flushPendingCloudOps();
       const ok = await pullFullCloudSnapshot(false);
       if (ok) {
         startCloudRealtimeListener();
@@ -5728,6 +5889,10 @@ function jsonOut_(obj) {
     async function pushAllLocalToCloud() {
       if (!cloudConfig.dbUrl) {
         showToast('Isi & simpan URL Google Apps Script terlebih dahulu.', 'warn');
+        return;
+      }
+      if (!isSyncOn()) {
+        showToast('Sinkron Google Sheets sedang nonaktif. Aktifkan dulu saklarnya di menu ini.', 'warn');
         return;
       }
       if (citizens.length === 0 && transactions.length === 0) {
@@ -6735,7 +6900,7 @@ function jsonOut_(obj) {
     // dari HP lain (yang belum tersinkron) ikut terhitung. Maksimal menunggu ~4 detik;
     // jika offline/lambat, pemeriksaan tetap jalan dengan data yang ada di HP ini.
     async function syncBeforeQuotaCheck() {
-      if (!cloudConfig.dbUrl || !cloudConfig.pin || !navigator.onLine) return;
+      if (!isSyncOn() || !cloudConfig.pin || !navigator.onLine) return;
       try {
         await Promise.race([
           pullFullCloudSnapshot(true),
@@ -6894,8 +7059,9 @@ function jsonOut_(obj) {
 
     let pendingConfirmCallback = null;
 
-    function openConfirmModal({ title, message, showExtraCheckbox = false, extraLabel = '', extraChecked = true, onConfirm }) {
+    function openConfirmModal({ title, message, showExtraCheckbox = false, extraLabel = '', extraChecked = true, confirmLabel = '🗑️ Ya, Hapus Permanen', onConfirm }) {
       document.getElementById('confirmModalTitle').textContent = title || '⚠️ Konfirmasi Hapus';
+      document.getElementById('confirmModalYesBtn').textContent = confirmLabel;
       document.getElementById('confirmModalMessage').innerHTML = message || 'Yakin ingin menghapus data ini?';
       const extraWrap = document.getElementById('confirmExtraOptionWrap');
       const extraCb = document.getElementById('confirmExtraCheckbox');
@@ -9455,8 +9621,10 @@ function jsonOut_(obj) {
       if (cloudConfig.dbUrl && !cloudConfig.pin) {
         updateCloudBadgeUI('error', 'Perlu Login');
         showLoginScreen();
-      } else if (cloudConfig.dbUrl) {
+      } else if (isSyncOn()) {
         startCloudRealtimeListener();
+      } else if (cloudConfig.dbUrl) {
+        updateSyncOffBadge();
       } else {
         updateCloudBadgeUI('local', 'Mode Lokal');
       }
