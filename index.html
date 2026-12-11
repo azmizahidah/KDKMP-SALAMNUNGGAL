@@ -3446,7 +3446,7 @@
     </div>
     <div class="ribbon-actions">
       <button type="button" class="btn-ribbon" id="sphpPolicyBtn" onclick="openPolicyModal()" title="Atur Batas Maksimal Kuota Beras SPHP per KK">
-        <span>SPHP <strong id="ribbonSphpMax">5</strong>/hari</span>
+        <span>SPHP <strong id="ribbonSphpMax">5</strong>/minggu</span>
       </button>
       <button type="button" class="cloud-status-btn" id="cloudStatusBtn" onclick="openCloudModal()" title="Pengaturan Sinkronisasi Multi-Device">
         <span class="dot-status" id="cloudDot"></span>
@@ -3463,7 +3463,7 @@
     <div class="fx-left">
       <span class="fx-badge">fx</span>
       <span class="formula-text" id="formulaStatus">
-        =KUOTA_KDKMP(Minyak:"1L/Hari/KK"; Gas_3kg:"1Tbg/Minggu/KK"; Beras_SPHP:"5Pack/Hari/KK")
+        =KUOTA_KDKMP(Minyak:"1L/Hari/KK"; Gas_3kg:"1Tbg/Minggu/KK"; Beras_SPHP:"5Pack/Minggu/KK")
       </span>
     </div>
     <span style="font-size:11px; font-weight:700; color:#475569; flex-shrink:0;" id="clockBadge">--:-- WIB</span>
@@ -3927,12 +3927,12 @@
         </div>
 
         <div class="note-box note-text">
-          Atur nama koperasi &amp; batas maksimal pembelian <strong>Beras SPHP (kemasan 5 kg)</strong> per Nomor KK dalam 1 hari sesuai kebijakan masing-masing koperasi.
+          Atur nama koperasi &amp; batas maksimal pembelian <strong>Beras SPHP (kemasan 5 kg)</strong> per Nomor KK dalam 1 minggu (Senin–Minggu) sesuai kebijakan masing-masing koperasi.
         </div>
 
         <div class="form-group">
           <label class="form-label">
-            <span>Batas Maksimal SPHP per KK / Hari</span>
+            <span>Batas Maksimal SPHP per KK / Minggu</span>
             <span id="policyKgPreview" style="color:var(--brand-red);">= 25 kg</span>
           </label>
           <div class="sphp-stepper" style="margin-bottom:8px;">
@@ -5499,8 +5499,8 @@ function jsonOut_(obj) {
       const oilUsed = (h.kk || h.niks.size) ? used('minyak', t => t.date === refDateStr) : 0;
       // Gas: 1 tabung per minggu per KK (otomatis juga maksimal 1 per hari)
       const gasUsed = h.kk ? used('gas', t => getWeekKey(t.date) === targetWeek) : 0;
-      // Beras SPHP: batas pack per hari per KK
-      const riceUsed = h.kk ? used('beras', t => t.date === refDateStr) : 0;
+      // Beras SPHP: batas pack per minggu (ISO, Senin–Minggu) per KK
+      const riceUsed = h.kk ? used('beras', t => getWeekKey(t.date) === targetWeek) : 0;
 
       return {
         oilUsed,
@@ -6166,7 +6166,7 @@ function jsonOut_(obj) {
         container.innerHTML = `
           ${buildCommodityCardSkeleton('<img src="img/minyakita.webp" alt="Minyakita" width="54" height="54" />', 'Minyak Goreng (Minyakita)', '1 Liter / Hari per KK', '1 Liter')}
           ${buildCommodityCardSkeleton('<img src="img/lpg-3kg.webp" alt="LPG 3 kg" width="54" height="54" />', 'Gas LPG 3kg', '1 Tabung / Minggu per KK', '1 Tabung')}
-          ${buildCommodityCardSkeleton('<img src="img/beras-sphp-5kg.webp" alt="Beras SPHP Bulog 5 kg" width="54" height="54" />', 'Beras SPHP', `${sphpMaxPerWeek} Pack / Hari per KK`, `${sphpMaxPerWeek} Pack`)}
+          ${buildCommodityCardSkeleton('<img src="img/beras-sphp-5kg.webp" alt="Beras SPHP Bulog 5 kg" width="54" height="54" />', 'Beras SPHP', `${sphpMaxPerWeek} Pack / Minggu per KK`, `${sphpMaxPerWeek} Pack`)}
         `;
         return;
       }
@@ -6296,7 +6296,7 @@ function jsonOut_(obj) {
           <div>
             <div class="item-top">
               <span class="item-icon" title="Beras SPHP Bulog 5 kg"><img src="img/beras-sphp-5kg.webp" alt="Beras SPHP Bulog 5 kg" width="54" height="54" /></span>
-              <button type="button" class="item-rule-badge" style="border:1px solid #CBD5E1; cursor:pointer;" onclick="openPolicyModal()" title="Klik untuk ubah batas kuota SPHP">${q.riceMax} Pack / Hari / KK ⚙️</button>
+              <button type="button" class="item-rule-badge" style="border:1px solid #CBD5E1; cursor:pointer;" onclick="openPolicyModal()" title="Klik untuk ubah batas kuota SPHP">${q.riceMax} Pack / Minggu / KK ⚙️</button>
             </div>
             ${ricePartialBadgeHtml}
             <h4 class="item-name">Beras SPHP</h4>
@@ -6398,7 +6398,7 @@ function jsonOut_(obj) {
         if (q.gasRem < qty) return showToast('Kuota Gas LPG 3kg KK ini minggu ini sudah habis!', 'error');
       } else if (itemKey === 'beras') {
         if (!c.kk || c.kk.length !== 16) return showToast('Butuh 16 digit No. KK untuk Beras SPHP.', 'error');
-        if (q.riceRem < qty) return showToast(`Sisa kuota Beras SPHP KK ini hari ini hanya ${q.riceRem} pack.`, 'error');
+        if (q.riceRem < qty) return showToast(`Sisa kuota Beras SPHP KK ini minggu ini hanya ${q.riceRem} pack.`, 'error');
       }
 
       const label = buildItemLabel(itemKey, qty);
@@ -6879,7 +6879,7 @@ function jsonOut_(obj) {
 
       const q = getQuotaStatusForCitizen(c, dateVal);
       if (q.riceRem < qty) {
-        showToast(`Sisa kuota SPHP hari tersebut untuk KK ini hanya ${q.riceRem} pack.`, 'error');
+        showToast(`Sisa kuota SPHP minggu tersebut untuk KK ini hanya ${q.riceRem} pack.`, 'error');
         return;
       }
 
@@ -8533,7 +8533,7 @@ function jsonOut_(obj) {
       if (rib) rib.textContent = sphpMaxPerWeek;
       const fx = document.getElementById('formulaStatus');
       if (fx) {
-        fx.textContent = `=KUOTA_${safeSlug.toUpperCase()}(Minyak:"1L/Hari/KK"; Gas_3kg:"1Tbg/Minggu/KK"; Beras_SPHP:"${sphpMaxPerWeek}Pack/Hari/KK")`;
+        fx.textContent = `=KUOTA_${safeSlug.toUpperCase()}(Minyak:"1L/Hari/KK"; Gas_3kg:"1Tbg/Minggu/KK"; Beras_SPHP:"${sphpMaxPerWeek}Pack/Minggu/KK")`;
       }
       syncBatchSphpDropdown();
       const kkInput = document.getElementById('batchSphpKk');
@@ -8592,7 +8592,7 @@ function jsonOut_(obj) {
       notifyLocalTabs();
       closePolicyModal();
       refreshAllUI();
-      showToast(`✅ Disimpan (${orgName}): Kuota SPHP maks ${sphpMaxPerWeek} Pack (${sphpMaxPerWeek * 5} kg) / KK / Hari.`);
+      showToast(`✅ Disimpan (${orgName}): Kuota SPHP maks ${sphpMaxPerWeek} Pack (${sphpMaxPerWeek * 5} kg) / KK / Minggu.`);
     }
 
     function refreshAllUI() {
